@@ -1,0 +1,3 @@
+GitHub write-access verification
+Created on 2026-12-08 to test write access on an isolated branch.
+This file does not affect main or the deployed application.
