@@ -1712,7 +1712,8 @@ function queueRun() {
     try {
       rs = tgFetchAll(part.map(x => queuedReq(x.values)));
     } catch (e) {
-      rs = part.map(() => ({ ok: false, description: String(e) }));
+      // Сетевая ошибка fetchAll временная: освобождаем задания для следующего запуска.
+      rs = part.map(() => ({ ok: false, error_code: 500, description: String(e) }));
     }
 
     part.forEach((item, k) => {
