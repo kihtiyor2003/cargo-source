@@ -1,0 +1,21 @@
+name = "young-block-0f89"
+main = "worker.js"
+compatibility_date = "2026-12-07"
+
+# Keep the existing workers.dev route/domain when deploying this Worker.
+
+[[queues.producers]]
+binding = "CARGO_UPDATES"
+queue = "cargo-telegram-updates"
+
+[[queues.consumers]]
+queue = "cargo-telegram-updates"
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 8
+dead_letter_queue = "cargo-telegram-updates-dlq"
+max_concurrency = 2
+retry_delay = 30
+
+[observability]
+enabled = true
