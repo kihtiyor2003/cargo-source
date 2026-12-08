@@ -187,8 +187,11 @@ $("save").onclick = async () => {
   if (!changes.length) return st("Нечего сохранять", "er");
   $("save").disabled = true;
   try {
+    const startedAt = performance.now();
     const r = await api({ action: "issue", changes });
+    const elapsedMs = Math.round(performance.now() - startedAt);
     if (r.ok){
+      api({ action: "timing", label: changes.some(x => x.issue) ? "выдача" : "снятие выдачи", count: changes.length, elapsedMs }).catch(() => {});
       const given = items.filter((_, i) => sel[i] && !orig[i]);
       const msg = "Готово. " + client + ": выдано " + given.length + " · " + fmtS(given.reduce((a, b) => a + b.cost, 0)) + " сом" + ($("paidNow").checked ? "" : " (в долг)");
       $("code").value = ""; $("res").style.display = "none"; items = []; orig = []; sel = [];
