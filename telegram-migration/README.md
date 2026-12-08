@@ -1,0 +1,56 @@
+# Telegram bot migration — test environment
+
+## Chosen test architecture
+
+- **Runtime:** a new, isolated Cloudflare Worker for the test bot. Do not reuse the existing production relay Worker or its queues.
+- **Database:** Supabase PostgreSQL project `fbeqxdvttgmrccinpvdp` (region `ap-northeast-1`).
+- **Secrets:** Telegram bot token and Supabase server credential belong in the test Worker secret store only. Never commit them to Git or place them in ordinary database settings.
+- **Production:** the Google Apps Script bot, production spreadsheet, production webhook, current relay Worker, and production queues remain unchanged.
+
+## Current status
+
+- Audited the uploaded workbook structure without copying personal data or secrets.
+- Created the initial PostgreSQL schema in Supabase; 14 tables exist and are empty.
+- Enabled RLS on all 14 tables.
+- Revoked table access from `PUBLIC`, `anon`, and `authenticated`; granted the server role access. Verification confirmed that anonymous and signed-in client roles cannot SELECT these tables.
+- Mirrored the SQL migrations under `telegram-migration/supabase/`.
+- No customer rows, phone numbers, Telegram chat IDs, employee credentials, bot tokens, or production settings have been imported.
+- No test Worker, Telegram webhook, or bot token has been configured yet.
+
+## Schema tables
+
+- `bot_clients`
+- `bot_telegram_accounts`
+- `bot_client_telegram_links`
+- `bot_chat_sessions`
+- `bot_staff`
+- `bot_parcels`
+- `bot_support_tickets`
+- `bot_broadcast_queue`
+- `bot_reminders`
+- `bot_notification_log`
+- `bot_settings` (non-secret settings only)
+- `bot_update_deduplication`
+- `bot_rate_limits`
+- `bot_action_log`
+
+The `source_payload` JSONB columns are temporary compatibility fields for source-sheet records while exact field mappings are being ported. They do not replace the final normalized model.
+
+## Porting order
+
+1. Data-access layer: settings, contacts, Telegram links, chat sessions, staff, parcel indexes.
+2. Update ingress: webhook secret validation, update deduplication, per-chat serialization/rate limits.
+3. Client registration and linking, including phone ownership verification.
+4. Client menu, parcel lookup, waiting-parcel summary, personal links, language selection.
+5. History generation and support conversations.
+6. Admin authorization, broadcast queue, notification jobs, reminders, dead-chat handling.
+7. Functional tests with synthetic records and the test bot.
+8. Only after explicit user approval, plan production cutover separately.
+
+## Important implementation notes
+
+- Preserve the current Russian and Kyrgyz text, menu labels, command behavior, validation, and business rules. Do not redesign the bot during migration.
+- The existing bot depends on spreadsheet helpers and several computed/index sheets. Port the underlying query semantics, not merely the visible worksheet names.
+- Staff keys must be stored as password hashes, not plaintext.
+- The production workbook export is sensitive. Import only a sanitized subset with synthetic names, phone numbers, chat IDs, staff credentials, and tracking codes.
+- The existing Supabase project has a pre-existing `public.rls_auto_enable()` SECURITY DEFINER event-trigger helper. It was present before this migration and is not part of the bot schema. Supabase's security advisor reports it; inspect before changing its grants or trigger behavior.
