@@ -1,0 +1,1 @@
+create index bot_client_telegram_links_chat_idx on public.bot_client_telegram_links(chat_id);
