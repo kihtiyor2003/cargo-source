@@ -1660,37 +1660,89 @@ function queueSheet() {
 }
 function queueAdd(job, owner, items) {
   if (!items.length) return;
-  const sh = queueSheet();
-  sh.getRange(sh.getLastRow() + 1, 1, items.length, 6).setValues(items.map(x => [job, String(x.chat), x.text, x.photo || "", "", String(owner)]));
+  withLock(() => {
+    const sh = queueSheet(), row = sh.getLastRow() + 1;
+    sh.getRange(row, 1, items.length, 6).setValues(items.map(x => [job, String(x.chat), x.text, x.photo || "", "", String(owner)]));
+  });
 }
 function queueRun() {
   if (new Date().getMinutes() % 5 === 0) { try { warmCaches(); } catch (e) {} }   // прогрев кэша раз в 5 минут
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(3000)) return;
-  LOCK_DEPTH = 1;
+
+  // Под блокировкой только резервируем строки. Telegram API и паузы выполняются БЕЗ ScriptLock.
+  const token = Utilities.getUuid().replace(/-/g, "");
+  const lease = "@lease|" + token + "|";
+  let reserved = [];
   try {
-    const sh = queueSheet(), n = sh.getLastRow();
-    if (n < 2) return;
-    const v = sh.getRange(2, 1, n - 1, 6).getValues();
-    const todo = [];
-    v.forEach((r, i) => { if (!r[4]) todo.push(i); });
-    let sent = 0, stop = false;
-    const dead = {};
-    for (let a = 0; a < todo.length && a < 200 && !stop; a += 25) {   // пачками по 25 параллельно
-      const part = todo.slice(a, a + 25), rs = tgFetchAll(part.map(i => queuedReq(v[i])));
-      part.forEach((i, k) => {
-        const res = rs[k] || { ok: false };
-        if (res.ok) v[i][4] = "ок";
-        else if (res.error_code === 429 || res.error_code >= 500) stop = true;   // лимит или сбой Telegram: попробуем в следующую минуту
-        else { v[i][4] = "ошибка: " + (res.description || ""); const why = deadReason(res.description); if (why) dead[String(v[i][1])] = why; }
+    reserved = withLock(() => {
+      const sh = queueSheet(), n = sh.getLastRow();
+      if (n < 2) return [];
+      const v = sh.getRange(2, 1, n - 1, 6).getValues();
+      const now = Date.now(), picked = [], status = v.map(r => [r[4]]);
+      for (let i = 0; i < v.length && picked.length < 200; i++) {
+        const st = String(v[i][4] || "");
+        const stale = st.indexOf("@lease|") === 0 && now - Number(st.split("|")[2] || 0) > 600000;
+        if (!st || stale) {
+          status[i][0] = lease + now;
+          picked.push({ row: i + 2, values: v[i].slice(), marker: lease + now });
+        }
+      }
+      if (picked.length) sh.getRange(2, 5, status.length, 1).setValues(status);
+      return picked;
+    }, 3000);
+    if (!reserved.length) return;
+
+    const dead = {}, resultByRow = {};
+    let stop = false;
+    for (let a = 0; a < reserved.length && !stop; a += 25) {
+      const part = reserved.slice(a, a + 25);
+      const rs = tgFetchAll(part.map(x => queuedReq(x.values)));
+      part.forEach((item, k) => {
+        const res = rs[k] || { ok: false, error_code: 500, description: "Пустой ответ Telegram" };
+        if (res.ok) resultByRow[item.row] = "ок";
+        else if (res.error_code === 429 || (res.error_code >= 500 && res.error_code <= 599)) {
+          resultByRow[item.row] = ""; // временная ошибка: повторить на следующем запуске
+          stop = true;
+        } else {
+          resultByRow[item.row] = "ошибка: " + (res.description || "");
+          const why = deadReason(res.description);
+          if (why) dead[String(item.values[1])] = why;
+        }
       });
-      sent += part.length;
-      if (!stop && a + 25 < todo.length) Utilities.sleep(800);
+      if (!stop && a + 25 < reserved.length) Utilities.sleep(800); // вне блокировки
     }
-    if (sent) sh.getRange(2, 5, v.length, 1).setValues(v.map(r => [r[4]]));
+
+    // Снимаем lease и записываем результат только если строка всё ещё принадлежит этому запуску.
+    const allRows = withLock(() => {
+      const sh = queueSheet(), n = sh.getLastRow();
+      if (n < 2) return [];
+      const statuses = sh.getRange(2, 5, n - 1, 1).getValues();
+      reserved.forEach(item => {
+        const idx = item.row - 2;
+        if (idx < 0 || idx >= statuses.length || String(statuses[idx][0]) !== item.marker) return;
+        statuses[idx][0] = Object.prototype.hasOwnProperty.call(resultByRow, item.row) ? resultByRow[item.row] : "";
+      });
+      sh.getRange(2, 5, statuses.length, 1).setValues(statuses);
+
+      // Не сдвигаем номера строк, пока другой запуск держит lease.
+      const activeLease = statuses.some(r => String(r[0] || "").indexOf("@lease|") === 0);
+      if (n > 1000 && !activeLease) {
+        const v = sh.getRange(2, 1, n - 1, 6).getValues();
+        const keep = v.filter(r => !(r[4] === "ок" && !r[5]));
+        sh.getRange(2, 1, v.length, 6).clearContent();
+        if (keep.length) sh.getRange(2, 1, keep.length, 6).setValues(keep);
+        return keep;
+      }
+      return sh.getRange(2, 1, n - 1, 6).getValues();
+    }, 5000);
+
     markDeadChats(dead);
     const props = PropertiesService.getScriptProperties(), jobs = {};
-    v.forEach(r => { const o = jobs[r[0]] = jobs[r[0]] || { ok: 0, err: 0, pend: 0, owner: r[5] }; if (!r[4]) o.pend++; else if (r[4] === "ок") o.ok++; else o.err++; });
+    allRows.forEach(r => {
+      const o = jobs[r[0]] = jobs[r[0]] || { ok: 0, err: 0, pend: 0, owner: r[5] };
+      if (!r[4] || String(r[4]).indexOf("@lease|") === 0) o.pend++;
+      else if (r[4] === "ок") o.ok++;
+      else o.err++;
+    });
     Object.keys(jobs).forEach(j => {
       const o = jobs[j];
       if (o.pend === 0 && o.owner && !props.getProperty("rep_" + j)) {
@@ -1698,13 +1750,20 @@ function queueRun() {
         try { tg("sendMessage", { chat_id: o.owner, text: "Рассылка завершена: доставлено " + o.ok + ", ошибок " + o.err }); } catch (e) {}
       }
     });
-    if (n > 1000) {   // чистим отправленные служебные сообщения
-      const keep = v.filter(r => !(r[4] === "ок" && !r[5]));
-      sh.getRange(2, 1, v.length, 6).clearContent();
-      if (keep.length) sh.getRange(2, 1, keep.length, 6).setValues(keep);
-    }
-  } catch (e) { alertAdmins("Ошибка очереди рассылки: " + e); }
-  finally { LOCK_DEPTH = 0; try { lock.releaseLock(); } catch (x) {} }
+  } catch (e) {
+    // При неожиданной ошибке освобождаем свои lease, чтобы не задерживать повторную отправку на 10 минут.
+    try {
+      withLock(() => {
+        const sh = queueSheet(), n = sh.getLastRow();
+        if (n < 2) return;
+        const st = sh.getRange(2, 5, n - 1, 1).getValues();
+        let changed = false;
+        st.forEach(r => { if (String(r[0] || "").indexOf(lease) === 0) { r[0] = ""; changed = true; } });
+        if (changed) sh.getRange(2, 5, st.length, 1).setValues(st);
+      }, 3000);
+    } catch (unlockError) {}
+    alertAdmins("Ошибка очереди рассылки: " + e);
+  }
 }
 function tgFetchAll(items) {   // items: [{method, payload}] -> ответы Telegram; запросы идут параллельно
   if (TG_DRY) return items.map(() => ({ ok: true }));
@@ -1713,8 +1772,17 @@ function tgFetchAll(items) {   // items: [{method, payload}] -> ответы Tel
   let rs;
   try {
     rs = UrlFetchApp.fetchAll(items.map(x => ({ url: "https://api.telegram.org/bot" + tk + "/" + x.method, method: "post", payload: x.payload || {}, muteHttpExceptions: true })));
-  } catch (e) { return items.map(() => ({ ok: false, description: String(e).slice(0, 100) })); }
-  return rs.map(r => { try { return JSON.parse(r.getContentText()); } catch (e) { return { ok: false, description: "HTTP " + r.getResponseCode() }; } });
+  } catch (e) { return items.map(() => ({ ok: false, error_code: 500, description: String(e).slice(0, 100) })); }
+  return rs.map(r => {
+    try {
+      const data = JSON.parse(r.getContentText());
+      if (!data.ok && !data.error_code && r.getResponseCode() >= 500) data.error_code = r.getResponseCode();
+      return data;
+    } catch (e) {
+      const code = r.getResponseCode();
+      return { ok: false, error_code: code >= 500 ? code : 0, description: "HTTP " + code };
+    }
+  });
 }
 
 function queuedReq(r) {   // строка очереди -> запрос Telegram
