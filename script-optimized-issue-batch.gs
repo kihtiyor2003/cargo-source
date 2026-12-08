@@ -698,6 +698,11 @@ function doPostMain(e) {
     const who = auth(d);
     if (!who) return out({ ok: false, error: "key" });
     ACTOR = who.name;
+    if (d.action === "timing") {
+      const elapsed = Math.max(0, Math.round(Number(d.elapsedMs) || 0));
+      logAct("диагностика клиент", String(d.label || "операция") + " · " + Math.max(0, Number(d.count) || 0) + " посылок · " + elapsed + " мс (браузер → ответ)");
+      return out({ ok: true });
+    }
     if (["newbatch", "contacts", "notify", "pdfstep", "pdfpreview", "history"].indexOf(d.action) >= 0 && !who.admin)
       return out({ ok: false, error: "Это действие доступно только админу" });
     if (d.action === "state") return out({ ok: true, batch: c.batch, batches: batchList(), price: c.price, min: c.min, name: who.name, admin: who.admin });
