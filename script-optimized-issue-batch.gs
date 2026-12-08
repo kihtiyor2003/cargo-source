@@ -497,8 +497,7 @@ function showSheetMenu() {   // вернуть скрытый лист (парт
   if (!hid.length) return say("Скрытых листов нет.");
   const r = ui.prompt("Показать лист", "Номер листа:\n" + hid.map((sh, i) => (i + 1) + ". " + sh.getName()).join("\n"), ui.ButtonSet.OK_CANCEL);
   if (r.getSelectedButton() !== ui.Button.OK) return;
-  const k = parseInt(r.getResponseText(), 10) - 1;  if (!(k >= 0 && k < hid.length)) return say("Нет такого номера.");
-  hid[k].showSheet(); ss.setActiveSheet(hid[k]);
+  const k = parseInt(r.getResponseText(), 10) - 1;  if (!(k >= 0 && k < hid.length)) return say("Нет такого номера.");  hid[k].showSheet(); ss.setActiveSheet(hid[k]);
 }
 
 // ---------- Журнал: в листе последние 3 дня, старое переносится в скрытый «Журнал (архив)», ничего не удаляется ----------
@@ -944,15 +943,18 @@ function issueRows(d) {
   // проверки таблица не меняется — сохраняется защита от устаревшего списка.
   const bySheet = new Map();
   const seen = new Set();
+  const seenTracks = new Set();
   for (const x of ch) {
     const nm = String(x.sheet || "");
     const row = Number(x.row);
     const track = norm(x.track);
     const key = nm + "\u0000" + row;
+    const trackKey = nm + "\u0000" + track;
     const sh = nm.indexOf(SHEET_PREFIX) === 0 ? ss.getSheetByName(nm) : null;
-    if (!sh || !Number.isInteger(row) || row < 2 || !track || seen.has(key))
+    if (!sh || !Number.isInteger(row) || row < 2 || !track || seen.has(key) || seenTracks.has(trackKey))
       return { ok: false, error: "Таблица изменилась, найди клиента заново" };
     seen.add(key);
+    seenTracks.add(trackKey);
     if (!bySheet.has(nm)) bySheet.set(nm, { sh: sh, rows: [] });
     bySheet.get(nm).rows.push({ row: row, track: track, change: x });
   }
@@ -997,8 +999,7 @@ function issueRows(d) {
       return n < 2 ? [] : sh.getRange(2, 1, n - 1, 10).getValues()
         .filter(r => String(r[1]).trim());
     };
-    let pending = readIndex(pendingSheet), done = readIndex(doneSheet);
-    const keyOf = r => String(r[2]) + "\u0000" + norm(r[1]);
+    let pending = readIndex(pendingSheet), done = readIndex(doneSheet);    const keyOf = r => String(r[2]) + "\u0000" + norm(r[1]);
     const changedKeys = new Set();
     for (const item of prepared) {
       const batch = item.sheetName.slice(SHEET_PREFIX.length);
@@ -1497,8 +1498,7 @@ function setContactPhone(code, phone) {
   const sh = contactsSheet(), n = sh.getLastRow(), num = clientNum(code);
   if (n < 2) return;
   const v = sh.getRange(2, 1, n - 1, 1).getValues();
-  for (let i = 0; i < v.length; i++) if (clientNum(v[i][0]) === num) { sh.getRange(i + 2, 3).setNumberFormat("@").setValue(phone); cdel("cm"); return; }
-}
+  for (let i = 0; i < v.length; i++) if (clientNum(v[i][0]) === num) { sh.getRange(i + 2, 3).setNumberFormat("@").setValue(phone); cdel("cm"); return; }}
 function notifyAdmins(text) {
   try {
     const sh = chatSheet(), n = sh.getLastRow();
@@ -1997,8 +1997,7 @@ function notifyIssued(d) {   // клиенту: «Выдано, спасибо»
     o.n++; o.sum += Number(r[5]);
     if (String(r[7]) === "долг") o.debt += Number(r[5]);
   });
-  const links = tgLinks(), langs = chatLangs(), items = [];
-  Object.keys(by).forEach(k => (links[k] || []).forEach(ch => {
+  const links = tgLinks(), langs = chatLangs(), items = [];  Object.keys(by).forEach(k => (links[k] || []).forEach(ch => {
     const o = by[k];
     items.push({ chat: ch, text: TX[langs[ch] || "ru"].issued(o.n, Math.round(o.sum * 100) / 100, Math.round(o.debt * 100) / 100) });
   }));
@@ -2497,8 +2496,7 @@ function parseDay(s, end) {
     if (!m) return null;
     dd = +m[1]; mo = +m[2]; y = +m[3];
   }
-  return end ? new Date(y, mo - 1, dd, 23, 59, 59) : new Date(y, mo - 1, dd, 0, 0, 0);
-}
+  return end ? new Date(y, mo - 1, dd, 23, 59, 59) : new Date(y, mo - 1, dd, 0, 0, 0);}
 
 function historyRange(d) {   // посылки, принятые за период (по дате приёма) -> лист «История»
   const a = parseDay(d.from, false), b = parseDay(d.to, true);
