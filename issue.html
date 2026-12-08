@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Выдача посылок</title>
+<style>
+:root{--bg:#f5f5f4;--card:#fff;--tx:#1c1917;--mut:#78716c;--ac:#2563eb;--ok:#16a34a;--er:#dc2626;--bd:#e7e5e4}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1917;--card:#292524;--tx:#fafaf9;--mut:#a8a29e;--bd:#44403c}}
+*{box-sizing:border-box}
+body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--tx);padding:12px;max-width:560px;margin:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+input[type=text]{width:100%;padding:12px;font-size:20px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)}
+button{width:100%;padding:14px;font-size:17px;border:0;border-radius:10px;background:var(--ac);color:#fff;margin-top:10px}
+button.sec{background:var(--bd);color:var(--tx)}
+select{width:100%;padding:12px;font-size:17px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);margin-top:8px}
+input[type=date]{width:100%;padding:12px;font-size:17px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);margin-top:8px}
+button:disabled{opacity:.5}
+#st{font-size:14px;min-height:20px;margin-top:8px}
+.ok{color:var(--ok)}.er{color:var(--er)}
+.item{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--bd)}
+.item input{width:26px;height:26px;margin-top:2px;flex:none}
+.item.done{opacity:.6}
+.trk{font-weight:600;word-break:break-all}
+.sub{font-size:13px;color:var(--mut);margin-top:2px}
+.sum{font-weight:600;margin-top:10px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+a{text-decoration:none}
+</style>
+</head>
+<body>
+<div class="card">
+  <b>Выдача посылок</b>
+  <input type="text" id="code" inputmode="numeric" placeholder="Код клиента, например 0123" autocomplete="off" style="margin-top:10px">
+  <button id="find">Найти</button>
+  <div id="st"></div>
+</div>
+
+<div class="card" id="res" style="display:none">
+  <div id="who" style="font-size:18px;font-weight:700"></div>
+  <div id="rest" class="sub"></div>
+  <div id="list"></div>
+  <div id="debts"></div>
+  <div id="now" class="sum"></div>
+  <label style="display:flex;gap:10px;align-items:center;margin-top:12px"><input type="checkbox" id="paidNow" checked style="width:24px;height:24px"><span id="paidTxt">Оплачено сейчас</span></label>
+  <div class="row">
+    <button class="sec" id="all">Выбрать все невыданные</button>
+    <button id="save">Сохранить</button>
+  </div>
+</div>
+
+<div class="card">
+  <select id="nbatch" style="margin:0 0 10px"></select>
+  <button class="sec" id="ntf" style="margin:0">Отправить уведомления по партии</button>
+  <div id="ntfst" class="sub" style="margin-top:8px"></div>
+</div>
+
+<div class="card">
+  <b>Поиск по трек-коду</b>
+  <input type="text" id="trk" placeholder="Трек или последние 4+ символа" autocomplete="off" autocapitalize="characters" style="margin-top:8px">
+  <button class="sec" id="trkgo">Найти</button>
+  <div id="trkres" class="sub" style="margin-top:8px"></div>
+</div>
+
+<div class="card" id="pdfcard" style="display:none">
+  <b>PDF клиентам (Telegram)</b>
+  <select id="pbatch"></select>
+  <select id="pfilter"><option value="all">Все клиенты</option><option value="debt">Только должники</option></select>
+  <input type="text" id="pcode" inputmode="numeric" placeholder="Код клиента для предпросмотра" autocomplete="off" style="margin-top:8px">
+  <div class="row"><button class="sec" id="pprev">Предпросмотр</button><button id="psend">Отправить</button></div>
+  <label style="display:flex;gap:10px;align-items:center;margin-top:10px"><input type="checkbox" id="pforce" style="width:22px;height:22px"><span class="sub">Отправить заново всем (иначе уже получившие пропускаются)</span></label>
+  <div id="pst" class="sub" style="margin-top:8px"></div>
+  <a id="plink" target="_blank" style="display:none;margin-top:8px"><button class="sec" type="button">Открыть PDF</button></a>
+</div>
+
+<div class="card" id="hiscard" style="display:none">
+  <b>История за период</b>
+  <input type="date" id="hfrom"><input type="date" id="hto">
+  <input type="text" id="hcode" inputmode="numeric" placeholder="Код клиента (необязательно)" autocomplete="off" style="margin-top:8px">
+  <button class="sec" id="hbtn">Сформировать (лист «История»)</button>
+  <div id="hst" class="sub" style="margin-top:8px"></div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <button class="sec" id="cfg" style="margin:0">Настройки</button>
+    <a href="index.html"><button class="sec" type="button" style="margin:0">Приёмка</button></a>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const url = () => localStorage.getItem("url") || "";
+const fmtKg = x => Number(x).toFixed(3).replace(".", ",");
+const fmtS = x => (Math.round(Number(x) * 100) / 100).toFixed(2).replace(".", ",");
+let items = [], orig = [], sel = [], payChk = [], client = "", cname = "", showDone = false;
+
+function st(t, c){ $("st").className = c || ""; $("st").textContent = t; }
+
+async function api(b){
+  b.key = localStorage.getItem("key") || "";
+  const r = await fetch(url(), { method: "POST", body: JSON.stringify(b) });
+  return await r.json();
+}
+
+$("cfg").onclick = () => {
+  const u = prompt("Ссылка Google Apps Script:", url());
+  if (u === null) return;
+  localStorage.setItem("url", u.trim());
+  const k = prompt("Ваш личный ключ доступа (лист «Сотрудники»):", localStorage.getItem("key") || "");
+  if (k !== null) localStorage.setItem("key", k.trim());
+  loadState();
+};
+
+async function find(keep){
+  const code = $("code").value.replace(/\D/g, "");
+  if (!code) return st("Введи код клиента", "er");
+  if (!url()) return st("Сначала открой «Настройки» и укажи ссылку и ключ", "er");
+  if (!keep) st("Ищу…");
+  try {
+    const r = await api({ action: "find", code });
+    if (!r.ok) return st(r.error === "key" ? "Неверный ключ доступа" : r.error, "er");
+    client = r.client; cname = r.name || ""; items = r.items;
+    showDone = false; orig = items.map(i => !!i.issued); sel = orig.slice(); payChk = items.map(() => false); $("paidNow").checked = true; updPaid();
+    $("res").style.display = "block";
+    render();
+    if (!keep) st(items.length ? "" : "У клиента " + client + " посылок нет" + (r.similar && r.similar.length ? ". Есть похожие коды: " + r.similar.join(", ") : ""), items.length ? "" : "er");
+  } catch (e) { st("Нет связи", "er"); }
+}
+
+function render(){
+  $("who").textContent = "Клиент " + client + (cname ? " · " + cname : "");
+  const left = items.filter((_, i) => !orig[i]);
+  const shelves = [...new Set(left.map(i => i.shelf).filter(Boolean))];
+  $("rest").textContent = "Не выдано: " + left.length + " · " +
+    fmtKg(left.reduce((a, b) => a + b.kg, 0)) + " кг · " + fmtS(left.reduce((a, b) => a + b.cost, 0)) + " сом" +
+    (shelves.length ? " · полки: " + shelves.join(", ") : "");
+  const box = $("list"); box.innerHTML = "";
+  const doneBox = document.createElement("div"); doneBox.style.display = showDone ? "block" : "none";
+  const debtBox = document.createElement("div");
+  items.forEach((it, i) => {
+    const row = document.createElement("label");
+    const isDebt = orig[i] && it.pay === "долг";
+    row.className = "item" + (orig[i] && !isDebt ? " done" : "");
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = isDebt ? payChk[i] : sel[i];
+    cb.onchange = () => { if (isDebt) payChk[i] = cb.checked; else sel[i] = cb.checked; totals(); };
+    const d = document.createElement("div");
+    const t = document.createElement("div"); t.className = "trk"; t.textContent = it.track;
+    const s = document.createElement("div"); s.className = "sub";
+    s.textContent = fmtKg(it.kg) + " кг · " + fmtS(it.cost) + " сом" + (it.min ? " (с доплатой до мин.)" : "") +
+      " · полка " + (it.shelf || "—") + " · партия " + it.batch + (it.issued ? " · выдан " + it.issued : "") + (it.pay === "долг" ? " · ДОЛГ" : "");
+    d.appendChild(t); d.appendChild(s);
+    row.appendChild(cb); row.appendChild(d); (isDebt ? debtBox : orig[i] ? doneBox : box).appendChild(row);
+  });
+  if (doneBox.children.length){
+    const nd = doneBox.children.length, btn = document.createElement("button");
+    btn.className = "sec";
+    btn.textContent = (showDone ? "Скрыть выданные (" : "Показать выданные (") + nd + ")";
+    btn.onclick = () => { showDone = !showDone; render(); };
+    box.appendChild(btn); box.appendChild(doneBox);
+  }
+  const dz = $("debts"); dz.innerHTML = "";
+  if (debtBox.children.length){
+    const dsum = items.filter((it, i) => orig[i] && it.pay === "долг").reduce((a, b) => a + b.cost, 0);
+    const h = document.createElement("div"); h.className = "sum er"; h.textContent = "Долг клиента: " + fmtS(dsum) + " сом";
+    const pb = document.createElement("button"); pb.textContent = "Принять оплату по отмеченным"; pb.onclick = payDebts;
+    dz.appendChild(h); dz.appendChild(debtBox); dz.appendChild(pb);
+  }
+  totals();
+}
+
+function totals(){
+  const add = items.filter((_, i) => sel[i] && !orig[i]);
+  const undo = items.filter((_, i) => !sel[i] && orig[i]);
+  let t = "Выдаём сейчас: " + add.length + " · " + fmtKg(add.reduce((a, b) => a + b.kg, 0)) + " кг · " +
+    fmtS(add.reduce((a, b) => a + b.cost, 0)) + " сом";
+  if (undo.length) t += "\nСнять выдачу: " + undo.length;
+  $("now").style.whiteSpace = "pre-line"; $("now").textContent = t;
+}
+
+$("all").onclick = () => { sel = sel.map((v, i) => orig[i] ? v : true); render(); };
+
+$("save").onclick = async () => {
+  const changes = [];
+  items.forEach((it, i) => { if (sel[i] !== orig[i]) changes.push({ sheet: it.sheet, row: it.row, track: it.track, issue: sel[i], pay: sel[i] ? ($("paidNow").checked ? "paid" : "debt") : undefined }); });
+  if (!changes.length) return st("Нечего сохранять", "er");
+  $("save").disabled = true;
+  try {
+    const r = await api({ action: "issue", changes });
+    if (r.ok){
+      const given = items.filter((_, i) => sel[i] && !orig[i]);
+      const msg = "Готово. " + client + ": выдано " + given.length + " · " + fmtS(given.reduce((a, b) => a + b.cost, 0)) + " сом" + ($("paidNow").checked ? "" : " (в долг)");
+      $("code").value = ""; $("res").style.display = "none"; items = []; orig = []; sel = [];
+      st(msg, "ok"); $("code").focus();
+    }
+    else st(r.error === "key" ? "Неверный ключ доступа" : r.error, "er");
+  } catch (e) { st("Нет связи, ничего не сохранено", "er"); }
+  $("save").disabled = false;
+};
+
+async function payDebts(){
+  const ch = [];
+  items.forEach((it, i) => { if (orig[i] && it.pay === "долг" && payChk[i]) ch.push({ sheet: it.sheet, row: it.row, track: it.track }); });
+  if (!ch.length) return st("Отметьте посылки, за которые принята оплата", "er");
+  const sum = items.filter((it, i) => orig[i] && it.pay === "долг" && payChk[i]).reduce((a, b) => a + b.cost, 0);
+  if (!confirm("Принять оплату " + fmtS(sum) + " сом?")) return;
+  try {
+    const r = await api({ action: "pay", changes: ch });
+    if (r.ok){ await find(true); st("Оплата принята: " + fmtS(sum) + " сом", "ok"); } else st(r.error, "er");
+  } catch (e) { st("Нет связи, ничего не сохранено", "er"); }
+}
+function updPaid(){
+  const on = $("paidNow").checked;
+  $("paidTxt").textContent = on ? "Оплачено сейчас" : "В долг (оплата позже)";
+  $("paidTxt").style.color = on ? "" : "#dc2626";
+}
+$("paidNow").onchange = updPaid;
+
+$("ntf").onclick = async () => {
+  if (!url()) return st("Сначала открой «Настройки»", "er");
+  if (!confirm("Отправить клиентам уведомления по партии «" + $("nbatch").value + "»?")) return;
+  $("ntf").disabled = true; $("ntfst").textContent = "Отправляю…";
+  try {
+    const r = await api({ action: "notify", batch: $("nbatch").value });
+    $("ntfst").textContent = !r.ok ? (r.error === "key" ? "Неверный ключ доступа" : r.error) :
+      "Отправлено: " + r.sent + " · уже получали: " + r.skipped + " · без бота: " + r.noLinkCount + (r.errors ? " · ошибок: " + r.errors : "");
+  } catch (e) { $("ntfst").textContent = "Нет связи, часть сообщений могла уйти. Проверь лист «Уведомления»"; }
+  $("ntf").disabled = false;
+};
+async function loadState(){
+  if (!url() || !localStorage.getItem("key")) return;
+  try {
+    const r = await api({ action: "state" });
+    if (!r.ok) return;
+    ["nbatch", "pbatch"].forEach(id => {
+      const sel = $(id); sel.innerHTML = "";
+      (r.batches && r.batches.length ? r.batches : [r.batch]).forEach(b => { const o = document.createElement("option"); o.value = o.textContent = b; sel.appendChild(o); });
+      sel.value = r.batch;
+    });
+    if (r.admin) $("pdfcard").style.display = $("hiscard").style.display = "block";
+  } catch (e) {}
+}
+const pst = (t) => { $("pst").textContent = t; };
+$("pprev").onclick = async () => {
+  const code = $("pcode").value.replace(/\D/g, "");
+  if (!code) return pst("Введите код клиента");
+  pst("Формирую…"); $("plink").style.display = "none";
+  try {
+    const r = await api({ action: "pdfpreview", batch: $("pbatch").value, code });
+    if (!r.ok) return pst(r.error === "key" ? "Неверный ключ доступа" : r.error);
+    const bytes = Uint8Array.from(atob(r.b64), ch => ch.charCodeAt(0));
+    $("plink").href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    $("plink").style.display = "block"; pst("Готово (язык: " + r.lang + "). В Telegram не отправлено.");
+  } catch (e) { pst("Нет связи"); }
+};
+$("psend").onclick = async () => {
+  const batch = $("pbatch").value, filter = $("pfilter").value, force = $("pforce").checked;
+  if (!confirm("Отправить PDF клиентам партии «" + batch + "»" + (filter === "debt" ? " (только должники)" : "") + (force ? " ЗАНОВО ВСЕМ" : "") + "?")) return;
+  $("psend").disabled = true;
+  let from = 0; const t = { sent: 0, skipped: 0, errors: 0, noBot: 0 };
+  try {
+    for (;;) {
+      const r = await api({ action: "pdfstep", batch, filter, force, from });
+      if (!r.ok) { pst(r.error === "key" ? "Неверный ключ доступа" : r.error); break; }
+      t.sent += r.sent; t.skipped += r.skipped; t.errors += r.errors; t.noBot += r.noBot; from = r.next;
+      pst("Обработано " + r.next + " из " + r.total + " · отправлено " + t.sent + " · уже были " + t.skipped + " · без бота " + t.noBot + " · ошибок " + t.errors);
+      if (r.done) { $("pst").textContent += " · ГОТОВО" + (t.errors ? ". Нажмите «Отправить» ещё раз для неудачных" : ""); break; }
+    }
+  } catch (e) { pst("Нет связи. Нажмите «Отправить» ещё раз: получившим повторно не уйдёт (если не отмечено «заново»)"); }
+  $("psend").disabled = false;
+};
+$("hbtn").onclick = async () => {
+  if (!$("hfrom").value || !$("hto").value) { $("hst").textContent = "Укажите обе даты"; return; }
+  $("hst").textContent = "Формирую…";
+  try {
+    const r = await api({ action: "history", from: $("hfrom").value, to: $("hto").value, code: $("hcode").value });
+    $("hst").textContent = !r.ok ? (r.error === "key" ? "Неверный ключ доступа" : r.error) :
+      "Лист «История» обновлён: посылок " + r.count + " · " + fmtKg(r.kg) + " кг · " + fmtS(r.sum) + " сом · выдано " + r.issued + " · долг " + fmtS(r.debt);
+  } catch (e) { $("hst").textContent = "Нет связи"; }
+};
+$("trkgo").onclick = async () => {
+  const q = $("trk").value.trim(), box = $("trkres");
+  if (q.length < 4) { box.textContent = "Введите минимум 4 символа"; return; }
+  box.textContent = "Ищу…";
+  try {
+    const r = await api({ action: "findtrack", track: q });
+    if (!r.ok) { box.textContent = r.error === "key" ? "Неверный ключ доступа" : r.error; return; }
+    box.innerHTML = "";
+    if (!r.items.length) { box.textContent = "Такого трека нет"; return; }
+    r.items.forEach(x => {
+      const row = document.createElement("div"); row.style.cssText = "margin:8px 0;padding:8px;border:1px solid var(--bd);border-radius:8px";
+      row.textContent = x.track + " · " + x.client + (x.name ? " · " + x.name : "") + " · партия " + x.batch + (x.shelf ? " · полка " + x.shelf : "") + " · " + (x.status === "ждёт" ? "ждёт выдачи" : x.status === "долг" ? "в долг" : "выдан");
+      const b = document.createElement("button"); b.className = "sec"; b.textContent = "Открыть клиента";
+      b.onclick = () => { $("code").value = String(x.client).replace(/^.*-/, ""); window.scrollTo(0, 0); find(false); };
+      row.appendChild(b); box.appendChild(row);
+    });
+  } catch (e) { box.textContent = "Нет связи"; }
+};
+loadState();
+$("find").onclick = () => find(false);
+$("code").addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); find(false); } });
+$("code").focus();
+</script>
+</body>
+</html>
