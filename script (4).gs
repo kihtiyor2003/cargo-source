@@ -1649,12 +1649,24 @@ function queueSheet() {
   return sh;
 }
 function queueAdd(job, owner, items) {
-  if (!items.length) return;
-  const sh = queueSheet();
-  sh.getRange(sh.getLastRow() + 1, 1, items.length, 6).setValues(items.map(x => [job, String(x.chat), x.text, x.photo || "", "", String(owner)]));
+  if (!items || !items.length) return;
+  withLock(() => {
+    const sh = queueSheet();
+    const at = sh.getLastRow() + 1;
+    sh.getRange(at, 1, items.length, 6).setValues(items.map(x => [job, String(x.chat), x.text, x.photo || "", "", String(owner)]));
+  }, 5000);
 }
 function queueRun() {
-  if (new Date().getMinutes() % 5 === 0) { try { warmCaches(); } catch (e) {} }   // прогрев кэша раз в 5 минут
+  // Прогрев кэша не должен надолго занимать общий ScriptLock.
+  if (new Date().getMinutes() % 5 === 0) { try { warmCaches(); } catch (e) {} }
+
+  const token = Utilities.getUuid();
+  const marker = "@processing|";
+  const staleMs = 10 * 60 * 1000;
+  let claimed = [];
+
+  // Под общим lock только резервируем задания. Сетевые запросы Telegram идут без него,
+  // поэтому выдача посылок не ждёт завершения рассылки.
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(3000)) return;
   LOCK_DEPTH = 1;
@@ -1662,39 +1674,121 @@ function queueRun() {
     const sh = queueSheet(), n = sh.getLastRow();
     if (n < 2) return;
     const v = sh.getRange(2, 1, n - 1, 6).getValues();
-    const todo = [];
-    v.forEach((r, i) => { if (!r[4]) todo.push(i); });
-    let sent = 0, stop = false;
-    const dead = {};
-    for (let a = 0; a < todo.length && a < 200 && !stop; a += 25) {   // пачками по 25 параллельно
-      const part = todo.slice(a, a + 25), rs = tgFetchAll(part.map(i => queuedReq(v[i])));
-      part.forEach((i, k) => {
-        const res = rs[k] || { ok: false };
-        if (res.ok) v[i][4] = "ок";
-        else if (res.error_code === 429 || res.error_code >= 500) stop = true;   // лимит или сбой Telegram: попробуем в следующую минуту
-        else { v[i][4] = "ошибка: " + (res.description || ""); const why = deadReason(res.description); if (why) dead[String(v[i][1])] = why; }
-      });
-      sent += part.length;
-      if (!stop && a + 25 < todo.length) Utilities.sleep(800);
+    const now = Date.now();
+    let changed = false;
+
+    for (let i = 0; i < v.length; i++) {
+      let status = String(v[i][4] || "");
+      if (status.indexOf(marker) === 0) {
+        const started = Number(status.split("|")[1] || 0);
+        if (started && now - started > staleMs) {
+          status = "";
+          v[i][4] = "";
+          changed = true;
+        }
+      }
+      if (!status && claimed.length < 200) {
+        v[i][4] = marker + now + "|" + token;
+        claimed.push({ row: i + 2, values: v[i].slice(), result: "" });
+        changed = true;
+      }
     }
-    if (sent) sh.getRange(2, 5, v.length, 1).setValues(v.map(r => [r[4]]));
-    markDeadChats(dead);
-    const props = PropertiesService.getScriptProperties(), jobs = {};
-    v.forEach(r => { const o = jobs[r[0]] = jobs[r[0]] || { ok: 0, err: 0, pend: 0, owner: r[5] }; if (!r[4]) o.pend++; else if (r[4] === "ок") o.ok++; else o.err++; });
-    Object.keys(jobs).forEach(j => {
-      const o = jobs[j];
-      if (o.pend === 0 && o.owner && !props.getProperty("rep_" + j)) {
-        props.setProperty("rep_" + j, "1");
-        try { tg("sendMessage", { chat_id: o.owner, text: "Рассылка завершена: доставлено " + o.ok + ", ошибок " + o.err }); } catch (e) {}
+    if (changed) sh.getRange(2, 5, v.length, 1).setValues(v.map(r => [r[4]]));
+  } catch (e) {
+    try { alertAdmins("Ошибка резервирования очереди: " + e); } catch (x) {}
+    return;
+  } finally {
+    LOCK_DEPTH = 0;
+    try { lock.releaseLock(); } catch (e) {}
+  }
+
+  if (!claimed.length) return;
+
+  const dead = {};
+  let stop = false;
+  for (let a = 0; a < claimed.length && !stop; a += 25) {
+    const part = claimed.slice(a, a + 25);
+    let rs = [];
+    try {
+      rs = tgFetchAll(part.map(x => queuedReq(x.values)));
+    } catch (e) {
+      rs = part.map(() => ({ ok: false, description: String(e) }));
+    }
+
+    part.forEach((item, k) => {
+      const res = rs[k] || { ok: false, description: "нет ответа Telegram" };
+      if (res.ok) item.result = "ок";
+      else if (res.error_code === 429 || res.error_code >= 500 || !rs[k]) {
+        item.result = "";
+        stop = true;
+      } else {
+        item.result = "ошибка: " + (res.description || "");
+        const why = deadReason(res.description);
+        if (why) dead[String(item.values[1])] = why;
       }
     });
-    if (n > 1000) {   // чистим отправленные служебные сообщения
-      const keep = v.filter(r => !(r[4] === "ок" && !r[5]));
-      sh.getRange(2, 1, v.length, 6).clearContent();
-      if (keep.length) sh.getRange(2, 1, keep.length, 6).setValues(keep);
+
+    if (!stop && a + 25 < claimed.length) Utilities.sleep(800);
+  }
+
+  const doneRows = {};
+  claimed.forEach(x => { doneRows[x.row] = x.result; });
+
+  const saveLock = LockService.getScriptLock();
+  if (!saveLock.tryLock(5000)) return;
+  LOCK_DEPTH = 1;
+  let report = [];
+  try {
+    const sh = queueSheet(), n = sh.getLastRow();
+    if (n >= 2) {
+      const v = sh.getRange(2, 1, n - 1, 6).getValues();
+      let changed = false;
+      v.forEach((r, i) => {
+        const status = String(r[4] || "");
+        if (status.indexOf(marker) !== 0 || status.split("|")[2] !== token) return;
+        r[4] = Object.prototype.hasOwnProperty.call(doneRows, i + 2) ? doneRows[i + 2] : "";
+        changed = true;
+      });
+      if (changed) sh.getRange(2, 5, v.length, 1).setValues(v.map(r => [r[4]]));
+
+      const jobs = {};
+      v.forEach(r => {
+        const job = String(r[0] || "");
+        if (!job) return;
+        const o = jobs[job] = jobs[job] || { ok: 0, err: 0, pend: 0, owner: r[5] };
+        const status = String(r[4] || "");
+        if (!status || status.indexOf(marker) === 0) o.pend++;
+        else if (status === "ок") o.ok++;
+        else o.err++;
+      });
+      report = Object.keys(jobs).map(j => ({ job: j, data: jobs[j] }));
+
+      const hasProcessing = v.some(r => String(r[4] || "").indexOf(marker) === 0);
+      if (n > 1000 && !hasProcessing) {
+        const keep = v.filter(r => !(r[4] === "ок" && !r[5]));
+        sh.getRange(2, 1, v.length, 6).clearContent();
+        if (keep.length) sh.getRange(2, 1, keep.length, 6).setValues(keep);
+      }
     }
-  } catch (e) { alertAdmins("Ошибка очереди рассылки: " + e); }
-  finally { LOCK_DEPTH = 0; try { lock.releaseLock(); } catch (x) {} }
+  } catch (e) {
+    try { alertAdmins("Ошибка сохранения очереди: " + e); } catch (x) {}
+  } finally {
+    LOCK_DEPTH = 0;
+    try { saveLock.releaseLock(); } catch (e) {}
+  }
+
+  if (Object.keys(dead).length) {
+    try { markDeadChats(dead); } catch (e) {}
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  report.forEach(x => {
+    const o = x.data;
+    if (o.pend === 0 && o.owner && !props.getProperty("rep_" + x.job)) {
+      props.setProperty("rep_" + x.job, "1");
+      try { tg("sendMessage", { chat_id: o.owner, text: "Рассылка завершена: доставлено " + o.ok + ", ошибок " + o.err }); } catch (e) {}
+    }
+  });
 }
 function tgFetchAll(items) {   // items: [{method, payload}] -> ответы Telegram; запросы идут параллельно
   if (TG_DRY) return items.map(() => ({ ok: true }));
@@ -2722,7 +2816,7 @@ function syncChatCodes() {   // один раз: коды для всех чат
 function warmCaches() {
   dropCaches();
   settingsVals(); contactsMap(); tgData(); staffRows(true); idxAll();
-  try { withLock(() => supSweep(supLoad()), 3000); } catch (e) {}
+  try { withLock(() => supSweep(supLoad()), 500); } catch (e) {}
 }
 
 
