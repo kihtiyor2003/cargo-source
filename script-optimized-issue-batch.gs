@@ -934,6 +934,7 @@ function writeIssueIndexSnapshot(sh, rows) {
 }
 
 function issueRows(d) {
+  const diagnosticStartedAt = Date.now();
   const ss = SpreadsheetApp.getActive();
   const ch = d.changes || [];
   if (!Array.isArray(ch)) return { ok: false, error: "Некорректный список посылок" };
@@ -1022,6 +1023,8 @@ function issueRows(d) {
     logAct("ошибка пакетного индекса выдачи", String(e && e.message || e));
   }
 
+  const diagnosticAction = ch.some(x => x.issue) ? "выдача" : "снятие выдачи";
+  logAct("диагностика", diagnosticAction + " · " + ch.length + " посылок · " + (Date.now() - diagnosticStartedAt) + " мс");
   return { ok: true, count: ch.length };
 }
 
