@@ -111,6 +111,7 @@ class Store {
     return this.request(table,{method:"POST",body:row,prefer});
   }
   async patch(table,query,row){return this.request(table+"?"+query,{method:"PATCH",body:row,prefer:"return=representation"});}
+  async remove(table,query){return this.request(table+"?"+query,{method:"DELETE",prefer:"return=minimal"});}
   async rpc(name,args={}){return this.request("rpc/"+name,{method:"POST",body:args,prefer:"return=representation"});}
   async setting(key){const r=await this.one("bot_settings","select=setting_value&setting_key=eq."+encodeURIComponent(key));return r?.setting_value||"";}
   async chat(chatId){
@@ -153,6 +154,7 @@ class Store {
     await this.upsert("bot_chat_sessions",{chat_id:String(chatId),client_codes:codes},"chat_id");
   }
   async setClient(code,patch){await this.patch("bot_clients","client_code=eq."+encodeURIComponent(code),patch);}
+  async unlinkChat(chatId){await this.remove("bot_client_telegram_links","chat_id=eq."+encodeURIComponent(chatId));}
   async register(chatId,fio,phone,from){
     const codes=await this.rpc("bot_next_client_code");
     const code=String(codes).replace(/^"|"$/g,"");
@@ -204,6 +206,7 @@ async function processMessage(env,db,m){
   const mine=await db.codes(chat);
 
   if(/^\/stop/i.test(txt)){
+    await db.unlinkChat(chat);
     await db.patch("bot_telegram_accounts","chat_id=eq."+encodeURIComponent(chat),{connected:false,status:"stopped",updated_at:new Date().toISOString()});
     return reply(t.stopped,{remove_keyboard:true});
   }
