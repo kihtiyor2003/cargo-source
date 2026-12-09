@@ -986,7 +986,9 @@ export default {
     const url=new URL(request.url);
     if(request.method==="GET"&&url.pathname==="/health")return Response.json({ok:true,service:"cargo-telegram-migration-test",time:new Date().toISOString()});
     if(request.method==="POST"&&url.pathname.startsWith("/internal/")){
-      if(!env.INTERNAL_API_SECRET||!safeEqual(request.headers.get("X-Cargo-Internal-Secret"),env.INTERNAL_API_SECRET))return new Response("Unauthorized",{status:401});
+      const setupRoute=url.pathname==="/internal/register-webhook";
+      const authSecret=setupRoute?env.WEBHOOK_SETUP_SECRET:env.INTERNAL_API_SECRET;
+      if(!authSecret||!safeEqual(request.headers.get("X-Cargo-Internal-Secret"),authSecret))return new Response("Unauthorized",{status:401});
       if(!env.TELEGRAM_BOT_TOKEN||!env.WEBHOOK_SECRET)return new Response("Telegram secrets are not configured",{status:503});
       if(url.pathname==="/internal/register-webhook"){
         const target="https://cargo-telegram-migration-test.kihtiyor2003.workers.dev/webhook";
