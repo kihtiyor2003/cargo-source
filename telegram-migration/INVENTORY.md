@@ -77,6 +77,16 @@ Important shared functions include `contactsMap()`, `codesByPhone()`, `idxEntrie
 7. Test registration, existing-client linking, multiple client codes per chat, parcel list, track lookup, address/video, history, support, admin access, broadcasts, retries, and blocked-chat handling.
 8. Only after acceptance, plan production cutover separately. No production cutover is part of this branch.
 
+## Implemented in the isolated Worker branch
+
+- Added `telegram-migration/worker/worker.js` and a dedicated `wrangler.toml`; these do not reuse root production relay files.
+- Added a Supabase-backed store adapter for clients, Telegram accounts/links, chat sessions, parcels, settings, and update deduplication.
+- Added webhook secret-header validation, update-ID deduplication, and HTTP 500 retry signaling for failed processing.
+- Ported initial Russian/Kyrgyz flows: language choice, /start, existing client-code linking, phone comparison, code verification, new client registration, waiting parcel list, tracking suffix lookup, warehouse address, and video instruction.
+- Added `bot_next_client_code()` as SECURITY INVOKER, with EXECUTE granted only to `service_role`; verified the function ACL and empty-database output.
+
+This is not yet a complete bot migration. History generation, support workflow, admin menu/authorization, broadcasts, notifications, reminders, dead-chat handling, and queue leases/retries remain to be ported. The Worker is not deployed and no webhook is configured.
+
 ## Blockers before live test
 
 - A separate test data store / copied spreadsheet has not yet been created or identified.
