@@ -135,10 +135,8 @@ class Store {
     return r.map(x=>x.client_code);
   }
   async clientsByPhone(phone){
-    const suffix=phoneDigits(phone).slice(-9);
-    if(suffix.length<7)return [];
-    const all=await this.rows("bot_clients","select=client_code,full_name,phone");
-    return all.filter(c=>phoneDigits(c.phone).slice(-9)===suffix);
+    if(phoneDigits(phone).length<7)return [];
+    return (await this.rpc("bot_find_clients_by_phone",{p_phone:String(phone)}))||[];
   }
   async client(code){
     return this.one("bot_clients","select=*&client_code=eq."+encodeURIComponent(code));
