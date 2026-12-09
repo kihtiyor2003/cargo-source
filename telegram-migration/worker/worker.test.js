@@ -109,3 +109,28 @@ test("history PDF renderer requires the browser binding and validates PDF bytes"
   }}}, "<p>PDF fixture</p>");
   assert.equal(blob.size,6);
 });
+
+test("custom history end date includes the full final second", () => {
+  const end=__test.parseHistoryDate("09.12.2026",true);
+  assert.equal(new Date(end).toISOString(),"2026-12-09T17:59:59.999Z");
+});
+
+test("history period includes milliseconds at the end of the current local day", () => {
+  const [,end]=__test.historyPeriod("7d");
+  assert.equal(new Date(end).getUTCMilliseconds(),999);
+});
+
+test("Kyrgyz PDF labels remain in UTF-8 HTML", () => {
+  const t = {
+    histTitle:"Посылкалар тарыхы",histClient:"Кардар",histPeriod:"Мезгил",histGenerated:"Түзүлгөн күнү",fio:"Аты",
+    histCols:{no:"№",date:"Датасы",batch:"Партия",track:"Трек",weight:"Салмагы, кг",amount:"Суммасы, сом",status:"Абалы"},
+    histTotals:{count:"Мезгилдеги посылка",weight:"Жалпы салмак, кг",sum:"Мезгил боюнча сумма, сом",left:"Берилбеген, сом",debt:"Бардык партиялар боюнча карыз, сом"},
+    histWaiting:"берүүнү күтүүдө",histIssued:"берилди",histDebt:"карызга"
+  };
+  const html=__test.historyHtml("0194",{full_name:"Тест кардар"},new Date("2026-12-01T00:00:00Z"),new Date("2026-12-07T17:59:59.999Z"),[
+    {received_at:"2026-12-02T00:00:00Z",batch_name:"Партия 12",tracking_code:"KG123456",weight_kg:1,amount:255,issued:true,status:"issued"}
+  ],"ky",t,{weight:1,sum:255,left:0,debt:0});
+  assert.match(html,/Посылкалар тарыхы/);
+  assert.match(html,/Кардар/);
+  assert.match(html,/берилди/);
+});
