@@ -985,20 +985,6 @@ export default {
   async fetch(request,env,ctx){
     const url=new URL(request.url);
     if(request.method==="GET"&&url.pathname==="/health")return Response.json({ok:true,service:"cargo-telegram-migration-test",time:new Date().toISOString()});
-    if(request.method==="GET"&&url.pathname==="/setup-webhook-once"){
-      if(!env.TELEGRAM_BOT_TOKEN||!env.WEBHOOK_SECRET)return new Response("Telegram secrets are not configured",{status:503});
-      const target="https://cargo-telegram-migration-test.kihtiyor2003.workers.dev/webhook";
-      const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/setWebhook",{
-        method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({url:target,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message"],drop_pending_updates:false})
-      });
-      const result=await response.json();
-      if(!response.ok||!result.ok)return Response.json({ok:false,error:"Telegram rejected webhook registration",description:result.description||"unknown"},{status:502});
-      const checkResponse=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getWebhookInfo");
-      const check=await checkResponse.json();
-      if(!checkResponse.ok||!check.ok)return Response.json({ok:false,registered:true,verified:false,error:"Webhook info check failed"},{status:502});
-      return Response.json({ok:true,registered:true,verified:check.result.url===target,url:check.result.url,pending_update_count:check.result.pending_update_count||0,last_error_date:check.result.last_error_date||null,last_error_message:check.result.last_error_message||null});
-    }
     if(request.method==="POST"&&url.pathname.startsWith("/internal/")){
       if(!env.INTERNAL_API_SECRET||!safeEqual(request.headers.get("X-Cargo-Internal-Secret"),env.INTERNAL_API_SECRET))return new Response("Unauthorized",{status:401});
       if(!env.TELEGRAM_BOT_TOKEN||!env.WEBHOOK_SECRET)return new Response("Telegram secrets are not configured",{status:503});
