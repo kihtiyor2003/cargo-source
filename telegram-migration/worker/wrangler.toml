@@ -12,3 +12,15 @@ head_sampling_rate = 0.1
 
 [triggers]
 crons = ["*/1 * * * *", "0 3 * * *"]
+
+[[queues.producers]]
+binding = "UPDATES_QUEUE"
+queue = "cargo-telegram-migration-updates"
+
+[[queues.consumers]]
+queue = "cargo-telegram-migration-updates"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 5
+retry_delay = 10
+dead_letter_queue = "cargo-telegram-migration-dlq"
