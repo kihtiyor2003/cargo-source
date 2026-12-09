@@ -14,7 +14,7 @@
 - Enabled RLS on all 14 tables.
 - Revoked table access from `PUBLIC`, `anon`, and `authenticated`; granted server-role access. Anonymous and signed-in client roles cannot SELECT these tables.
 - Applied and mirrored all Supabase migrations. Migration filenames match the versions recorded by Supabase.
-- No customer rows, phone numbers, Telegram chat IDs, employee credentials, bot tokens, or production settings have been imported.
+- No real customer rows, phone numbers, Telegram chat IDs, employee credentials, bot tokens, or production settings have been imported. The Supabase test database now contains only synthetic fixture records for two fake clients, one fake Telegram chat, one test admin hash, and two fake parcels.
 - Added an isolated Worker entrypoint at `telegram-migration/worker/worker.js` and a dedicated Wrangler config. It has not been deployed and has no production bindings.
 - Ported Russian/Kyrgyz language selection, /start, existing-code linking, phone comparison, code verification, new-client registration, waiting-parcel list, tracking suffix lookup, warehouse address, and video instruction.
 - Added SECURITY INVOKER RPCs for atomic client-code allocation, indexed phone lookup, support ticket numbering, atomic history limits, and per-chat serialization/rate limiting. Verified all RPCs are executable by `service_role` only; `anon` and `authenticated` cannot execute them.
@@ -24,7 +24,8 @@
 - Broadcast queue uses row claims, retries, stale-processing recovery, and completion summaries. It runs on a one-minute Cron trigger.
 - Batch-arrival and issue notifications have internal authenticated endpoints. Daily reminders for unissued parcels run at 09:00 Bishkek time. Dead Telegram chats are marked unavailable when Telegram returns blocked/deactivated/not-found errors.
 - Per-chat processing is serialized; ordinary chats are limited to six updates per minute, while active support dialogs bypass that rate limit.
-- GitHub Actions syntax and smoke tests passed on the current Worker commit. These tests do not replace end-to-end Telegram/Supabase workflow tests.
+- GitHub Actions syntax and smoke tests passed on Worker commit `6e63a4147e1c89e1a21e7bab7937901f4dbd759a`; later Worker edits still need a fresh CI run. These tests do not replace end-to-end Telegram/Supabase workflow tests.
+- Supabase RPC smoke tests passed: phone lookup returned one synthetic client; next client code returned `0003`; per-chat lock returned `ok`, then `busy`, then released; history limit allowed five requests and rejected the sixth.
 - No test Worker deployment, webhook registration, Telegram token, or Supabase service credential has been configured yet.
 
 ## Schema tables
