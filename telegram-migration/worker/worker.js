@@ -416,11 +416,22 @@ async function supportRoute(env,db,m,c,chat,txt,lang){
     await supportLog(db,created,"support_opened",{type:"client",id:chat},{client_code:info.code});
     return true;
   }
-  // Admin may inspect the ticket list, but taking a ticket never starts a live chat.
+  // Admin opens a read-only ticket view: show metadata and copy the original message.
+  // Do not claim the ticket and do not create a live client-admin chat.
   const cmd=txt.match(/^\/take_(\d+)/i);
   if(cmd&&admin){
     const ticket=await db.supportTicket(cmd[1]);
-    return send(env,chat,ticket?"Обращение №"+cmd[1]+" получено. Переписка с клиентом не открывается.":"Обращение не найдено.",adminKb()),true;
+    if(!ticket)return send(env,chat,"Обращение №"+cmd[1]+" не найдено.",adminKb()),true;
+    const payload=ticket.source_payload||{};
+    await send(env,chat,"🆘 Обращение №"+ticket.ticket_no+
+      "\nКлиент: "+(ticket.client_code||"не привязан")+
+      (ticket.client_name_snapshot?" · "+ticket.client_name_snapshot:"")+
+      "\nСтатус: "+(ticket.status==="open"?"ожидает":"закрыто")+
+      "\nЭто одноразовое обращение. Ответ клиенту и дальнейшая переписка не отправляются.",adminKb());
+    for(const id of (payload.client_message_ids||[])){
+      await telegram(env,"copyMessage",{chat_id:chat,from_chat_id:String(payload.client_chat_id),message_id:id});
+    }
+    return true;
   }
   if(admin)return false;
   if(txt===t.m_sup||/^\/call\b/i.test(txt)){
@@ -782,6 +793,11 @@ async function processMessage(env,db,m,preloaded={}){
     if(!found.length)return reply(t.notMine);
     return reply(found.slice(0,5).map(p=>p.tracking_code+"\n"+fmt(p.weight_kg,3)+" кг · "+fmt(p.amount,2)+" сом\n"+t.st_in).join("\n\n"));
   }
+  if(c.admin){
+    if(m.text||m.caption)return reply("Не понял команду. Используйте кнопки админ-меню.",adminKb());
+    return;
+  }
+  if(!m.text&&!m.caption)return;
   return reply(t.help);
 }
 
