@@ -28,3 +28,10 @@ test("webhook does not process until runtime secrets exist", async () => {
   }), { WEBHOOK_SECRET: "test-secret" }, ctx);
   assert.equal(res.status, 503);
 });
+
+test("internal notification endpoints reject requests without internal secret", async () => {
+  const res = await worker.fetch(new Request("https://worker.test/internal/notify-batch", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ batch_name: "test" })
+  }), {}, ctx);
+  assert.equal(res.status, 401);
+});
