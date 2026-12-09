@@ -247,7 +247,7 @@ function parseHistoryDate(value,end=false){
   let m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/),y,mo,d;
   if(m){y=+m[1];mo=+m[2];d=+m[3];}
   else {m=v.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);if(!m)return null;d=+m[1];mo=+m[2];y=+m[3];}
-  const date=new Date(Date.UTC(y,mo-1,d,end?23:0,end?59:0,end?59:0)-6*3600000);
+  const date=new Date(Date.UTC(y,mo-1,d,end?23:0,end?59:0,end?59:0,end?999:0)-6*3600000);
   const check=new Date(date.getTime()+6*3600000);
   if(check.getUTCFullYear()!==y||check.getUTCMonth()!==mo-1||check.getUTCDate()!==d)return null;
   return date;
@@ -256,10 +256,10 @@ function dmy(date){return new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Bishke
 function historyPeriod(kind){
   const now=new Date(), parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bishkek",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now);
   const p=Object.fromEntries(parts.map(x=>[x.type,x.value])), y=+p.year,m=+p.month,d=+p.day;
-  const local=(year,month,day,h=0,minute=0,second=0)=>new Date(Date.UTC(year,month-1,day,h,minute,second)-6*3600000);
-  if(kind==="7d")return [local(y,m,d-6),local(y,m,d,23,59,59)];
+  const local=(year,month,day,h=0,minute=0,second=0,millisecond=0)=>new Date(Date.UTC(year,month-1,day,h,minute,second,millisecond)-6*3600000);
+  if(kind==="7d")return [local(y,m,d-6),local(y,m,d,23,59,59,999)];
   if(kind==="m")return [local(y,m,1),local(y,m,d,23,59,59)];
-  return [local(y,m-1,1),local(y,m,0,23,59,59)];
+  return [local(y,m-1,1),local(y,m,0,23,59,59,999)];
 }
 function htmlEscape(value){
   return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
@@ -960,7 +960,7 @@ async function handleUpdate(env,update){
     await db.rpc("bot_release_chat_update",{p_chat_id:chat,p_token:lease}).catch(()=>{});
   }
 }
-export const __test={historyHtml,renderHistoryPdf};
+export const __test={historyHtml,renderHistoryPdf,parseHistoryDate,historyPeriod};
 
 export default {
   async queue(batch,env){
