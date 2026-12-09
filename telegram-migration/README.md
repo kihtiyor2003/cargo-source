@@ -24,7 +24,7 @@
 - Broadcast queue uses row claims, retries, stale-processing recovery, and completion summaries. It runs on a one-minute Cron trigger.
 - Batch-arrival and issue notifications have internal authenticated endpoints. Daily reminders for unissued parcels run at 09:00 Bishkek time. Dead Telegram chats are marked unavailable when Telegram returns blocked/deactivated/not-found errors.
 - Per-chat processing is serialized; ordinary chats are limited to six updates per minute, while active support dialogs bypass that rate limit.
-- GitHub Actions syntax and smoke tests passed on Worker commit `6e63a4147e1c89e1a21e7bab7937901f4dbd759a`; later Worker edits still need a fresh CI run. These tests do not replace end-to-end Telegram/Supabase workflow tests.
+- GitHub Actions syntax and smoke tests passed on current Worker commit `5b7df8f8c8bdf5087fde88b5d7204fedfa9e385c` (Node syntax check and endpoint smoke tests). These tests do not replace end-to-end Telegram/Supabase workflow tests. These tests do not replace end-to-end Telegram/Supabase workflow tests.
 - Supabase RPC smoke tests passed: phone lookup returned one synthetic client; next client code returned `0003`; per-chat lock returned `ok`, then `busy`, then released; history limit allowed five requests and rejected the sixth.
 - No test Worker deployment, webhook registration, Telegram token, or Supabase service credential has been configured yet.
 
