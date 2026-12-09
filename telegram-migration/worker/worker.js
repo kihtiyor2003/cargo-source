@@ -784,7 +784,10 @@ async function handleUpdate(env,update){
 export default {
   async scheduled(event,env,ctx){
     const db=new Store(env);
-    ctx.waitUntil(runBroadcastQueue(env,db).catch(err=>console.error("broadcast_queue_failed",String(err).slice(0,300))));
+    ctx.waitUntil(Promise.all([
+      runBroadcastQueue(env,db),
+      supportSweep(env,db)
+    ]).catch(err=>console.error("scheduled_tasks_failed",String(err).slice(0,300))));
   },
   async fetch(request,env,ctx){
     const url=new URL(request.url);
