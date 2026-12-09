@@ -68,3 +68,8 @@ Returns a basic Worker liveness response. It does not prove Supabase or Telegram
 - The Worker uses separate queues: `cargo-telegram-migration-updates` and `cargo-telegram-migration-dlq`; production queues are not used.
 - These endpoints are not connected to the cargo frontend yet. The warehouse backend must call them after a successful batch-arrival or issue operation.
 - Never use production bot credentials or production data in the test Worker.
+
+
+## Client parcel history PDF
+
+The history flow renders an A4 PDF through the Worker's dedicated Cloudflare Browser Run binding (BROWSER). It uses an inline UTF-8 HTML document, so Russian and Kyrgyz labels are rendered by Chromium rather than encoded as a CSV attachment. The PDF includes the client code and name, selected date range, generation date, parcel table, period totals, unissued amount, and debt across all batches. The daily limit remains five successful history requests per chat. The test Worker must retain its BROWSER binding; no separate browser API token is required.
