@@ -424,7 +424,7 @@ async function supportRoute(env,db,m,c,chat,txt,lang){
   }
   if(c.step==="sup_q"){
     if(txt===t.cancel||txt===t.back){await db.putChat(chat,{step:"",data:{}});await send(env,chat,t.cancelled,menuKb(lang,c.admin));return true;}
-    if(txt.startsWith("/")){await db.putChat(chat,{step:"",data:{}});return false;}
+    if([t.m_my,t.m_addr,t.m_video,t.m_lang,t.m_trk,t.m_hist].includes(txt)||txt.startsWith("/")){await db.putChat(chat,{step:"",data:{}});return false;}
     const codes=await db.codes(chat),clients=[];
     for(const code of codes){const client=await db.client(code);if(client)clients.push(client);}
     const info={code:codes.map(x=>PREFIX+x).join(", "),name:clients.find(x=>x.full_name)?.full_name||""};
