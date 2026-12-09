@@ -915,6 +915,18 @@ async function handleUpdate(env,update){
   }
 }
 export default {
+  async queue(batch,env){
+    for(const message of batch.messages){
+      try{
+        if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)throw new Error("Queue consumer secrets are not configured");
+        await handleUpdate(env,message.body);
+        message.ack();
+      }catch(err){
+        console.error(JSON.stringify({event:"telegram_queue_message_failed",message_id:message.id,attempts:message.attempts,error:String(err).slice(0,300)}));
+        message.retry({delaySeconds:Math.min(60,5*Number(message.attempts||1))});
+      }
+    }
+  },
   async scheduled(event,env,ctx){
     const db=new Store(env);
     const tasks=[runBroadcastQueue(env,db),supportSweep(env,db)];
@@ -943,17 +955,15 @@ export default {
     if(request.method!=="POST"||url.pathname!=="/webhook")return new Response("Not found",{status:404});
     const supplied=request.headers.get("X-Telegram-Bot-Api-Secret-Token")||"";
     if(!env.WEBHOOK_SECRET||!safeEqual(supplied,env.WEBHOOK_SECRET))return new Response("Unauthorized",{status:401});
-    if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)return new Response("Worker secrets are not configured",{status:503});
+    if(!env.UPDATES_QUEUE)return new Response("Update queue is not configured",{status:503});
     let update;
     try{update=await request.json();}catch{return new Response("Bad JSON",{status:400});}
     try {
-      const db=new Store(env);
-      await supportSweep(env,db);
-      await handleUpdate(env,update);
-      return Response.json({ok:true});
+      await env.UPDATES_QUEUE.send(update,{contentType:"json"});
+      return Response.json({ok:true,queued:true});
     } catch(err) {
-      console.error(JSON.stringify({event:"telegram_update_failed",update_id:update?.update_id,error:String(err).slice(0,300)}));
-      return new Response("Temporary processing failure",{status:500});
+      console.error(JSON.stringify({event:"telegram_enqueue_failed",update_id:update?.update_id,error:String(err).slice(0,300)}));
+      return new Response("Temporary queue failure",{status:500});
     }
   }
 };
