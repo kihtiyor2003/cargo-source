@@ -1,4 +1,5 @@
 /**
+ * Test milestone: client, history, support, admin, queue, notifications, reminders.
  * Isolated Telegram bot migration runtime.
  * Test-only Worker. Never bind production spreadsheet, Worker, or queues here.
  */
