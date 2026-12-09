@@ -77,6 +77,8 @@ Important Apps Script helpers include `contactsMap()`, `codesByPhone()`, `idxEnt
 - Support ticket lifecycle, admin assignment/takeover, message copy-forwarding, close from either side, stale auto-close, and action logging.
 - Hashed staff-key admin login, open-ticket list, parcel search, statistics, direct client messages, FIO requests, video update, and bilingual news creation.
 - Scheduled broadcast queue with claims, retry, stale lease recovery, and owner completion summary.
+- Deployed test Worker `cargo-telegram-migration-test`; attached separate `cargo-telegram-migration-updates` and `cargo-telegram-migration-dlq` queues, with five retries and DLQ routing.
+- Cron schedules attached: queue/support maintenance every minute; reminders daily at 09:00 Bishkek time.
 - Batch arrival and issue notification endpoints protected by `INTERNAL_API_SECRET`.
 - Daily unissued reminders (cron 09:00 Bishkek time), configured by `remind_days` / `remind_max`.
 - Basic blocked/deactivated/not-found chat classification.
@@ -89,7 +91,7 @@ Important Apps Script helpers include `contactsMap()`, `codesByPhone()`, `idxEnt
 - Verify staff hash import and admin permissions.
 - End-to-end tests of registration, multi-code chats, history, support, admin, queue, notifications, reminders, rate limits, and blocked chats.
 - Wire the cargo application to the internal notification API.
-- Configure secrets and deploy isolated test Worker; only then set test bot webhook.
+- Configure the remaining Worker secrets and set the test bot webhook only after end-to-end validation. Worker and queues are deployed, but no token or webhook is configured.
 - Production cutover is explicitly out of scope.
 
 ## Security and data handling
