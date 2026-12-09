@@ -712,8 +712,15 @@ function doPostMain(e) {
     if (d.action === "pdfpreview") return out(pdfPreview(d, c));
     if (d.action === "history") { const hr = historyRange(d); journalFor(d, hr); return out(hr); }
     if (d.action === "pdfstep") { const pr = pdfStep(d, c); journalFor(d, pr); return out(pr); }
+    // Рассылка вынесена из общей блокировки: Telegram API не должен останавливать приёмку и выдачу.
+    if (d.action === "notify") {
+      const nr = notifyBatch(String(d.batch || c.batch));
+      journalFor(d, nr);
+      return out(nr);
+    }
+    // Короткая общая блокировка только для операций с таблицами.
     const lock = LockService.getScriptLock();
-    lock.waitLock(20000);
+    if (!lock.tryLock(10000)) return out({ ok: false, error: "Система занята другой операцией. Повторите через несколько секунд." });
     LOCK_DEPTH = 1;
     let res = null;
     try {
@@ -723,7 +730,6 @@ function doPostMain(e) {
       else if (d.action === "issue") res = issueRows(d);
       else if (d.action === "pay") res = payRows(d);
       else if (d.action === "contacts") res = importContacts(d);
-      else if (d.action === "notify") res = notifyBatch(String(d.batch || c.batch));
     } finally { LOCK_DEPTH = 0; try { lock.releaseLock(); } catch (x) {} }
     if (!res) return out({ ok: false, error: "Неизвестное действие" });
     journalFor(d, res);
@@ -2022,44 +2028,104 @@ function notifyMenu() {
 }
 
 function notifyBatch(batch) {
-  applyMinBatch(batch, cfg());   // клиентам уходит итоговая сумма с минимумом
-  const c = cfg();
-  const rows = batchRows(batch, COLS).filter(r => !r[8]);
-  if (!rows.length) return { ok: false, error: "В партии «" + batch + "» нет невыданных посылок" };
-  const by = {};
-  rows.forEach(r => {
-    const k = clientNum(r[2]);
-    const o = by[k] = by[k] || { code: r[2], n: 0, kg: 0, sum: 0 };
-    o.n++; o.kg += Number(r[4]); o.sum += Number(r[7]);
-  });
-  const links = tgLinks(), langs = chatLangs();
-  const ss = SpreadsheetApp.getActive();
-  let lg = ss.getSheetByName("Уведомления");
-  if (!lg) { lg = ss.insertSheet("Уведомления"); lg.getRange("A1:F1").setValues([["Партия", "Клиент", "chat_id", "Посылок", "Сумма", "Отправлено"]]).setFontWeight("bold"); try { lg.hideSheet(); } catch (e) {} }
-  const sent = {}, ln = lg.getLastRow();
-  if (ln >= 2) lg.getRange(2, 1, ln - 1, 5).getValues().forEach(r => { sent[r[0] + "|" + clientNum(r[1]) + "|" + r[2]] = r[3] + "|" + fmt(r[4], 2); });
-  let ok = 0, skipped = 0, errors = 0; const noLink = [], jobs = [];
-  Object.keys(by).forEach(k => {
-    const o = by[k], chats = links[k] || [];
-    if (!chats.length) { noLink.push(o.code.replace(PREFIX, "")); return; }
-    const sig = o.n + "|" + fmt(o.sum, 2);
-    chats.forEach(chat => {
-      if (sent[batch + "|" + k + "|" + chat] === sig) { skipped++; return; }
-      jobs.push({ chat: chat, o: o, text: (NB[langs[chat]] || NB.ru)(batch, o, c.page, k) });
-    });
-  });
-  const logRows = [], dead = {};
-  for (let a = 0; a < jobs.length; a += 25) {   // пачками по 25 параллельно
-    const part = jobs.slice(a, a + 25), rs = tgFetchAll(part.map(j => ({ method: "sendMessage", payload: { chat_id: j.chat, text: j.text } })));
-    part.forEach((j, i) => {
-      if (rs[i] && rs[i].ok) { ok++; logRows.push([String(batch), j.o.code, String(j.chat), j.o.n, j.o.sum, new Date()]); }
-      else { errors++; const why = deadReason(rs[i] && rs[i].description); if (why) dead[String(j.chat)] = why; }
-    });
-    if (a + 25 < jobs.length) Utilities.sleep(800);
+  // UserLock сериализует только рассылки. Общая ScriptLock удерживается
+  // лишь во время чтения/записи таблиц, но никогда во время сетевых запросов.
+  const notifyLock = LockService.getUserLock();
+  if (!notifyLock.tryLock(1000))
+    return { ok: false, error: "Рассылка уже выполняется. Дождитесь её завершения." };
+
+  try {
+    const prepared = withLock(() => {
+      applyMinBatch(batch, cfg());   // клиентам уходит итоговая сумма с минимумом
+      const c = cfg();
+      const rows = batchRows(batch, COLS).filter(r => !r[8]);
+      if (!rows.length) return { error: "В партии «" + batch + "» нет невыданных посылок" };
+
+      const by = {};
+      rows.forEach(r => {
+        const k = clientNum(r[2]);
+        const o = by[k] = by[k] || { code: r[2], n: 0, kg: 0, sum: 0 };
+        o.n++; o.kg += Number(r[4]); o.sum += Number(r[7]);
+      });
+
+      const links = tgLinks(), langs = chatLangs();
+      const ss = SpreadsheetApp.getActive();
+      let lg = ss.getSheetByName("Уведомления");
+      if (!lg) {
+        lg = ss.insertSheet("Уведомления");
+        lg.getRange("A1:F1").setValues([["Партия", "Клиент", "chat_id", "Посылок", "Сумма", "Отправлено"]]).setFontWeight("bold");
+        try { lg.hideSheet(); } catch (e) {}
+      }
+
+      const sent = {}, ln = lg.getLastRow();
+      if (ln >= 2) lg.getRange(2, 1, ln - 1, 5).getValues().forEach(r => {
+        sent[r[0] + "|" + clientNum(r[1]) + "|" + r[2]] = r[3] + "|" + fmt(r[4], 2);
+      });
+
+      let skipped = 0;
+      const noLink = [], jobs = [];
+      Object.keys(by).forEach(k => {
+        const o = by[k], chats = links[k] || [];
+        if (!chats.length) { noLink.push(o.code.replace(PREFIX, "")); return; }
+        const sig = o.n + "|" + fmt(o.sum, 2);
+        chats.forEach(chat => {
+          if (sent[batch + "|" + k + "|" + chat] === sig) { skipped++; return; }
+          jobs.push({ chat: chat, o: o, text: (NB[langs[chat]] || NB.ru)(batch, o, c.page, k) });
+        });
+      });
+      return { jobs: jobs, noLink: noLink, skipped: skipped };
+    }, 20000);
+
+    if (prepared.error) return { ok: false, error: prepared.error };
+
+    // Сетевые запросы и паузы выполняются без ScriptLock.
+    let ok = 0, errors = 0;
+    const logRows = [], dead = {};
+    for (let a = 0; a < prepared.jobs.length; a += 25) {
+      const part = prepared.jobs.slice(a, a + 25);
+      const rs = tgFetchAll(part.map(j => ({
+        method: "sendMessage",
+        payload: { chat_id: j.chat, text: j.text }
+      })));
+      part.forEach((j, i) => {
+        if (rs[i] && rs[i].ok) {
+          ok++;
+          logRows.push([String(batch), j.o.code, String(j.chat), j.o.n, j.o.sum, new Date()]);
+        } else {
+          errors++;
+          const why = deadReason(rs[i] && rs[i].description);
+          if (why) dead[String(j.chat)] = why;
+        }
+      });
+      if (a + 25 < prepared.jobs.length) Utilities.sleep(800);
+    }
+
+    // Запись результата короткая и снова защищена общей блокировкой.
+    if (logRows.length) withLock(() => {
+      const ss = SpreadsheetApp.getActive();
+      let lg = ss.getSheetByName("Уведомления");
+      if (!lg) {
+        lg = ss.insertSheet("Уведомления");
+        lg.getRange("A1:F1").setValues([["Партия", "Клиент", "chat_id", "Посылок", "Сумма", "Отправлено"]]).setFontWeight("bold");
+        try { lg.hideSheet(); } catch (e) {}
+      }
+      const at = lg.getLastRow() + 1;
+      ensureRows(lg, at + logRows.length);
+      lg.getRange(at, 1, logRows.length, 6).setValues(logRows);
+    }, 15000);
+
+    markDeadChats(dead);
+    return {
+      ok: true,
+      sent: ok,
+      skipped: prepared.skipped,
+      errors: errors,
+      noLinkCount: prepared.noLink.length,
+      noLink: prepared.noLink.slice(0, 40)
+    };
+  } finally {
+    try { notifyLock.releaseLock(); } catch (e) {}
   }
-  if (logRows.length) { const at = lg.getLastRow() + 1; ensureRows(lg, at + logRows.length); lg.getRange(at, 1, logRows.length, 6).setValues(logRows); }
-  markDeadChats(dead);
-  return { ok: true, sent: ok, skipped: skipped, errors: errors, noLinkCount: noLink.length, noLink: noLink.slice(0, 40) };
 }
 
 
