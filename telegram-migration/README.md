@@ -19,7 +19,14 @@
 - Ported the first client workflows from the source: language selection, existing-code linking, phone matching, new-client registration, client-code allocation, waiting-parcel list, tracking suffix lookup, warehouse address, and video instruction.
 - Added and applied the atomic `bot_next_client_code()` RPC and indexed `bot_find_clients_by_phone()` RPC. Both are SECURITY INVOKER and executable by `service_role` only; verified the ACLs and that the empty database returns `0001` for the next code.
 - Client codes in `bot_clients.client_code` are stored as the numeric suffix only (for example `0194`, without `7777-`); leading zeroes remain significant.
-- Webhook processing now rejects requests without the dedicated secret header, deduplicates Telegram update IDs, and returns HTTP 500 on processing failures so Telegram can retry.
+- Webhook processing rejects requests without the dedicated secret header, deduplicates Telegram update IDs, removes a failed claim so Telegram retries can be processed, and returns HTTP 500 on processing failures.
+- Added history periods (7 days / this month / previous month / custom dates), per-chat daily limit of five, and Russian/Kyrgyz summaries with CSV export. **The source bot produces PDF; PDF parity is not implemented yet.**
+- Added support tickets, admin assignment/takeover, message forwarding via Telegram copyMessage, close actions, stale-ticket auto-close, and an action log.
+- Added staff-key admin login using SHA-256 hashes in `bot_staff.credential_hash`; staff records and hashes have not been imported.
+- Added admin menu workflows for open tickets, parcel tracking search, stats, individual client messages, FIO collection, video update, and bilingual announcements.
+- Added a scheduled broadcast queue with per-row claims, retries, and recovery of stale processing rows. Wrangler cron is set to once per minute.
+- Verified the four server RPCs are SECURITY INVOKER; only `service_role` can execute them. Anonymous and authenticated roles cannot execute them.
+- Remaining port work: arrival/issue notifications, scheduled unissued-parcel reminders, dead-chat classification, personal parcel-page links, exact PDF history, and per-chat update serialization/rate limiting.
 - No test Worker deployment, webhook registration, Telegram token, or Supabase service credential has been configured yet.
 
 ## Schema tables
@@ -45,7 +52,7 @@ The SQL files in `telegram-migration/supabase/` use the exact version identifier
 
 ## Current port boundaries
 
-The Worker is an initial functional slice, not a feature-complete replacement. History document generation, support routing, admin authentication/menu, broadcasts, notification/reminder jobs, dead-chat classification, and full queue leasing/retry behavior remain unported. Do not point the test bot webhook at this Worker until those gaps are closed and synthetic-data tests pass.
+The Worker is a broader but still incomplete port. History is currently CSV rather than the source PDF. Arrival/issue notifications, unissued reminders, dead-chat classification, personal links, and per-chat serialization/rate limiting remain. Do not point the test bot webhook at this Worker until those gaps are closed and synthetic-data tests pass.
 
 ## Porting order
 
