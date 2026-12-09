@@ -1,6 +1,8 @@
 # Test Worker internal API
 
-Base URL: the deployed `cargo-telegram-migration-test` Worker URL.
+Base URL: `https://cargo-telegram-migration-test.kihtiyor2003.workers.dev`.
+
+The isolated Worker is deployed. Its public `/health` endpoint is liveness-only. The webhook and internal routes reject requests until their matching secrets are configured.
 
 These routes are server-to-server only. Every request must include:
 
@@ -46,6 +48,12 @@ Request:
 
 `client_code` is stored without the visible `7777-` prefix. Each item sends the issued count, amount, and debt amount to all Telegram chats linked to that client.
 
+## Telegram webhook
+
+`POST /webhook` is the Telegram webhook endpoint. It requires the Telegram `X-Telegram-Bot-Api-Secret-Token` header matching the Worker secret `WEBHOOK_SECRET`. It writes the update to the dedicated Cloudflare Queue and returns immediately; the consumer performs database and Telegram operations asynchronously. The queue is configured with five retries and sends exhausted messages to `cargo-telegram-migration-dlq`.
+
+Do not register the test webhook until `TELEGRAM_BOT_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `WEBHOOK_SECRET` are configured.
+
 ## Health
 
 `GET /health`
@@ -57,5 +65,6 @@ Returns a basic Worker liveness response. It does not prove Supabase or Telegram
 - Both internal endpoints require `INTERNAL_API_SECRET` in Cloudflare Worker secrets.
 - `/internal/notify-batch` returns `400` when the requested batch has no unissued parcels.
 - Telegram blocked/deactivated/not-found errors mark the Telegram account as unavailable.
+- The Worker uses separate queues: `cargo-telegram-migration-updates` and `cargo-telegram-migration-dlq`; production queues are not used.
 - These endpoints are not connected to the cargo frontend yet. The warehouse backend must call them after a successful batch-arrival or issue operation.
 - Never use production bot credentials or production data in the test Worker.
