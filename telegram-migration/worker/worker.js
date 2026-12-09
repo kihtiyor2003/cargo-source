@@ -229,7 +229,8 @@ async function authenticateAdmin(db,chat,key){
   const role=String(staff.role||"").toLowerCase();
   const isAdmin=role==="admin"||role==="administrator"||role==="owner"||role==="владелец"||role.startsWith("админ");
   if(!isAdmin)return null;
-  await db.putChat(chat,{admin:true,fio:staff.display_name||"",step:"",data:{}});
+  const current=await db.chat(chat);
+  await db.putChat(chat,{admin:true,lang:current.lang||"ru",fio:staff.display_name||"",step:"",data:{}});
   await db.addAction("staff",staff.staff_id,"telegram_admin_login","chat",chat,{role:staff.role||""});
   return staff;
 }
@@ -324,12 +325,14 @@ async function supportLog(db,ticket,action,actor,details={}){
 }
 async function supportAdmins(db){return (await db.rows("bot_chat_sessions","select=chat_id&is_admin=eq.true")).map(x=>String(x.chat_id));}
 async function supportClose(env,db,ticket,reason,clientKey="supClosed"){
-  await db.updateSupport(ticket.ticket_no,{status:"closed",closed_at:new Date().toISOString(),source_payload:Object.assign({},ticket.source_payload||{},{close_reason:reason})});
+  const changed=await db.patch("bot_support_tickets","ticket_no=eq."+encodeURIComponent(ticket.ticket_no)+"&status=eq."+encodeURIComponent(ticket.status),{status:"closed",closed_at:new Date().toISOString(),source_payload:Object.assign({},ticket.source_payload||{},{close_reason:reason})});
+  if(!changed?.length)return false;
   const chat=String(ticket.source_payload?.client_chat_id||"");
   const client=await db.chat(chat),lang=client.lang||"ru";
   await send(env,chat,TX[lang][clientKey],menuKb(lang,client.admin));
   if(ticket.assigned_admin)await send(env,ticket.assigned_admin,"Диалог №"+ticket.ticket_no+" завершён.",adminKb());
   await supportLog(db,ticket,"support_closed",{type:"admin",id:ticket.assigned_admin||"system"},{reason});
+  return true;
 }
 async function supportRoute(env,db,m,c,chat,txt,lang){
   const t=TX[lang],admin=!!c.admin;
