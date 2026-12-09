@@ -985,6 +985,14 @@ export default {
   async fetch(request,env,ctx){
     const url=new URL(request.url);
     if(request.method==="GET"&&url.pathname==="/health")return Response.json({ok:true,service:"cargo-telegram-migration-test",time:new Date().toISOString()});
+    if(request.method==="GET"&&url.pathname==="/webhook-status-once"){
+      if(!env.TELEGRAM_BOT_TOKEN)return new Response("Telegram token is not configured",{status:503});
+      const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getWebhookInfo");
+      const result=await response.json();
+      if(!response.ok||!result.ok)return Response.json({ok:false,error:"Telegram getWebhookInfo failed",description:result.description||"unknown"},{status:502});
+      const info=result.result||{};
+      return Response.json({ok:true,registered:!!info.url,verified:info.url==="https://cargo-telegram-migration-test.kihtiyor2003.workers.dev/webhook",url:info.url||"",pending_update_count:info.pending_update_count||0,last_error_date:info.last_error_date||null,last_error_message:info.last_error_message||null});
+    }
     if(request.method==="POST"&&url.pathname.startsWith("/internal/")){
       if(!env.INTERNAL_API_SECRET||!safeEqual(request.headers.get("X-Cargo-Internal-Secret"),env.INTERNAL_API_SECRET))return new Response("Unauthorized",{status:401});
       if(!env.TELEGRAM_BOT_TOKEN||!env.WEBHOOK_SECRET)return new Response("Telegram secrets are not configured",{status:503});
