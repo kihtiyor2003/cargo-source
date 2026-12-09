@@ -26,6 +26,8 @@ const TX = {
     supEnd:"⏹ Завершить диалог", supClosed:"Диалог завершён. Спасибо!",
     supNoAnswer:"Администраторы сейчас заняты. Напишите позже или попробуйте ещё раз.",
     m_hist:"📄 История", cancel:"↩️ Отмена", cancelled:"Отменено.",
+    h7:"7 дней",hM:"Этот месяц",hPM:"Прошлый месяц",hC:"Свои даты",hAsk:"За какой период сформировать историю посылок?",hPickCode:"По какому коду?",hFrom:"Введите дату начала: ДД.ММ.ГГГГ (например 01.11.2026)",hTo:"Введите дату окончания: ДД.ММ.ГГГГ",hBadDate:"Не понял дату. Напишите в виде ДД.ММ.ГГГГ (конец не раньше начала).",hTooLong:"Период не больше 12 месяцев.",hLimit:"Лимит: 5 запросов в сутки. Попробуйте завтра.",hNone:"За этот период посылок нет.",hDone:"Готово.",hCap:(a,b)=>"История посылок: "+a+" — "+b,
+    histTitle:"История посылок",histCols:{no:"№",date:"Дата",batch:"Партия",track:"Трек",weight:"Вес, кг",amount:"Сумма, сом",status:"Статус"},histWaiting:"ждёт выдачи",histIssued:"выдан",histDebt:"в долг",histTotals:{count:"Посылок за период",weight:"Общий вес, кг",sum:"Сумма за период, сом",left:"Не выдано, сом",debt:"Долг по всем партиям, сом"},
     h7:"7 дней", hM:"Этот месяц", hPM:"Прошлый месяц", hC:"Свои даты",
     hAsk:"За какой период сформировать историю посылок?", hPickCode:"По какому коду?",
     hFrom:"Введите дату начала: ДД.ММ.ГГГГ (например 01.11.2026)", hTo:"Введите дату окончания: ДД.ММ.ГГГГ",
@@ -60,6 +62,8 @@ const TX = {
     supEnd:"⏹ Диалогду аягына чыгаруу", supClosed:"Диалог аяктады. Рахмат!",
     supNoAnswer:"Администраторлор азыр бош эмес. Кийинчерээк жазыңыз же кайра аракет кылыңыз.",
     m_hist:"📄 Тарых", cancel:"↩️ Жокко чыгаруу", cancelled:"Жокко чыгарылды.",
+    h7:"7 күн",hM:"Бул ай",hPM:"Өткөн ай",hC:"Өз даталарым",hAsk:"Кайсы мезгил үчүн посылкалардын тарыхын түзөйүн?",hPickCode:"Кайсы код боюнча?",hFrom:"Башталыш датасын жазыңыз: КК.АА.ЖЖЖЖ (мисалы 01.11.2026)",hTo:"Аяктоо датасын жазыңыз: КК.АА.ЖЖЖЖ",hBadDate:"Датаны түшүнгөн жокмун. КК.АА.ЖЖЖЖ түрүндө жазыңыз (аягы башталыштан эрте болбосун).",hTooLong:"Мезгил 12 айдан ашпасын.",hLimit:"Лимит: суткасына 5 суроо. Эртең аракет кылыңыз.",hNone:"Бул мезгилде посылка жок.",hDone:"Даяр.",hCap:(a,b)=>"Посылкалар тарыхы: "+a+" — "+b,
+    histTitle:"Посылкалар тарыхы",histCols:{no:"№",date:"Датасы",batch:"Партия",track:"Трек",weight:"Салмагы, кг",amount:"Суммасы, сом",status:"Абалы"},histWaiting:"берүүнү күтүүдө",histIssued:"берилди",histDebt:"карызга",histTotals:{count:"Мезгилдеги посылка",weight:"Жалпы салмак, кг",sum:"Мезгил боюнча сумма, сом",left:"Берилбеген, сом",debt:"Бардык партиялар боюнча карыз, сом"},
     h7:"7 күн", hM:"Бул ай", hPM:"Өткөн ай", hC:"Өз даталарым",
     hAsk:"Кайсы мезгил үчүн посылкалардын тарыхын түзөйүн?", hPickCode:"Кайсы код боюнча?",
     hFrom:"Башталыш датасын жазыңыз: КК.АА.ЖЖЖЖ (мисалы 01.11.2026)", hTo:"Аяктоо датасын жазыңыз: КК.АА.ЖЖЖЖ",
@@ -112,6 +116,26 @@ class Store {
   }
   async patch(table,query,row){return this.request(table+"?"+query,{method:"PATCH",body:row,prefer:"return=representation"});}
   async remove(table,query){return this.request(table+"?"+query,{method:"DELETE",prefer:"return=minimal"});}
+  async supportTicket(ticketNo){return this.one("bot_support_tickets","select=*&ticket_no=eq."+encodeURIComponent(ticketNo));}
+  async openSupport(){return this.rows("bot_support_tickets","select=*&status=eq.open&order=created_at.asc");}
+  async assignedSupport(chatId){return this.one("bot_support_tickets","select=*&assigned_admin=eq."+encodeURIComponent(chatId)+"&status=eq.working");}
+  async clientSupport(chatId){return this.one("bot_support_tickets","select=*&source_payload->>client_chat_id=eq."+encodeURIComponent(chatId)+"&status=in.(open,working)");}
+  async createSupport(chatId,info,messageId,preview){
+    const no=await this.rpc("bot_next_support_ticket");
+    const ticketNo=String(no).replace(/^"|"$/g,"");
+    const payload={client_chat_id:String(chatId),client_message_ids:[messageId],last_activity_at:new Date().toISOString(),preview:String(preview||"").slice(0,200)};
+    const row={ticket_no:ticketNo,created_at:new Date().toISOString(),client_code:info.code||null,client_name_snapshot:info.name||null,assigned_admin:null,status:"open",source_payload:payload};
+    await this.insert("bot_support_tickets",row);
+    return row;
+  }
+  async updateSupport(ticketNo,patch){return this.patch("bot_support_tickets","ticket_no=eq."+encodeURIComponent(ticketNo),patch);}
+  async addAction(actorType,actorId,action,entityType,entityId,details={}){
+    await this.insert("bot_action_log",{actor_type:actorType,actor_id:String(actorId||""),action,entity_type:entityType,entity_id:String(entityId||""),details,created_at:new Date().toISOString()},"return=minimal");
+  }
+  async staffByHash(hash){return this.one("bot_staff","select=*&credential_hash=eq."+encodeURIComponent(hash)+"&active=eq.true");}
+  async allStaff(){return this.rows("bot_staff","select=staff_id,display_name,role,active&active=eq.true");}
+  async allClients(){return this.rows("bot_clients","select=client_code,full_name,phone");}
+  async allParcelsFor(code){return this.rows("bot_parcels","select=*&client_code=eq."+encodeURIComponent(code)+"&order=received_at.asc");}
   async rpc(name,args={}){return this.request("rpc/"+name,{method:"POST",body:args,prefer:"return=representation"});}
   async setting(key){const r=await this.one("bot_settings","select=setting_value&setting_key=eq."+encodeURIComponent(key));return r?.setting_value||"";}
   async chat(chatId){
@@ -191,6 +215,293 @@ async function sendCodeAddress(env,db,chat,code,lang,admin){
   if(video)await telegram(env,"sendVideo",{chat_id:chat,video,caption:t.videoCap});
   await send(env,chat,address.replace(/\{КОД\}/g,code));
 }
+
+async function sha256(value){
+  const bytes=new TextEncoder().encode(String(value));
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
+  return "sha256:"+Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+async function authenticateAdmin(db,chat,key){
+  const staff=await db.staffByHash(await sha256(key));
+  if(!staff)return null;
+  const role=String(staff.role||"").toLowerCase();
+  const isAdmin=["admin","administrator","owner","админ","администратор","владелец"].includes(role);
+  if(!isAdmin)return null;
+  await db.putChat(chat,{admin:true,fio:staff.display_name||"",step:"",data:{}});
+  await db.addAction("staff",staff.staff_id,"telegram_admin_login","chat",chat,{role:staff.role||""});
+  return staff;
+}
+function adminKb(){return keyboard([["📢 Новость","✉️ Клиенту"],["💬 Чат с клиентом","💬 Обращения"],["🔍 Найти посылку","📊 Статистика"],["🙋 Запросить ФИО","🎥 Загрузить видео"],["⬅️ Назад"]]);}
+function parseHistoryDate(value,end=false){
+  const v=String(value||"").trim();
+  let m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/),y,mo,d;
+  if(m){y=+m[1];mo=+m[2];d=+m[3];}
+  else {m=v.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);if(!m)return null;d=+m[1];mo=+m[2];y=+m[3];}
+  const date=new Date(y,mo-1,d,end?23:0,end?59:0,end?59:0);
+  if(date.getFullYear()!==y||date.getMonth()!==mo-1||date.getDate()!==d)return null;
+  return date;
+}
+function dmy(date){return new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Bishkek",day:"2-digit",month:"2-digit",year:"numeric"}).format(new Date(date));}
+function historyPeriod(kind){
+  const now=new Date(), parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bishkek",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now);
+  const p=Object.fromEntries(parts.map(x=>[x.type,x.value])), y=+p.year,m=+p.month,d=+p.day;
+  if(kind==="7d")return [new Date(y,m-1,d-6,0,0,0),new Date(y,m-1,d,23,59,59)];
+  if(kind==="m")return [new Date(y,m-1,1,0,0,0),new Date(y,m-1,d,23,59,59)];
+  return [new Date(y,m-2,1,0,0,0),new Date(y,m-1,0,23,59,59)];
+}
+function csvCell(value){const s=String(value??"");return '"'+s.replace(/"/g,'""')+'"';}
+async function sendCsv(env,chat,filename,rows,caption){
+  const csv="\uFEFF"+rows.map(r=>r.map(csvCell).join(";")).join("\r\n");
+  const form=new FormData();
+  form.set("chat_id",String(chat));
+  form.set("caption",caption);
+  form.set("document",new Blob([csv],{type:"text/csv;charset=utf-8"}),filename);
+  const r=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendDocument",{method:"POST",body:form});
+  const data=await r.json();
+  if(!r.ok||!data.ok)throw new Error("Telegram sendDocument: "+(data.description||r.status));
+  return data.result;
+}
+async function historyRun(env,db,chat,code,from,to,lang,t){
+  if(to-from>366*86400000)return send(env,chat,t.hTooLong);
+  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bishkek"}).format(new Date());
+  const slotKey="history:"+chat+":"+today;
+  const slot=await db.one("bot_settings","select=setting_value&setting_key=eq."+encodeURIComponent(slotKey));
+  const used=Number(slot?.setting_value||0);
+  if(used>=5)return send(env,chat,t.hLimit);
+  const all=await db.allParcelsFor(code);
+  const selected=all.filter(p=>p.received_at&&new Date(p.received_at)>=from&&new Date(p.received_at)<=to)
+    .sort((a,b)=>new Date(a.received_at)-new Date(b.received_at));
+  if(!selected.length)return send(env,chat,t.hNone);
+  const debt=all.filter(p=>p.status==="долг"||p.status==="debt").reduce((n,p)=>n+Number(p.amount||0),0);
+  const weight=selected.reduce((n,p)=>n+Number(p.weight_kg||0),0);
+  const total=selected.reduce((n,p)=>n+Number(p.amount||0),0);
+  const left=selected.filter(p=>!p.issued).reduce((n,p)=>n+Number(p.amount||0),0);
+  const rows=[[t.histCols.no,t.histCols.date,t.histCols.batch,t.histCols.track,t.histCols.weight,t.histCols.amount,t.histCols.status]];
+  selected.forEach((p,i)=>rows.push([i+1,dmy(p.received_at),p.batch_name,p.tracking_code,fmt(p.weight_kg,3),fmt(p.amount,2),p.issued?(p.status==="долг"||p.status==="debt"?t.histDebt:t.histIssued):t.histWaiting]));
+  rows.push([]);
+  rows.push([t.histTotals.count,selected.length]);
+  rows.push([t.histTotals.weight,fmt(weight,3)]);
+  rows.push([t.histTotals.sum,fmt(total,2)]);
+  rows.push([t.histTotals.left,fmt(left,2)]);
+  if(debt>0)rows.push([t.histTotals.debt,fmt(debt,2)]);
+  const summary=t.histTitle+": "+PREFIX+code+"\n"+dmy(from)+" — "+dmy(to)+"\n"+t.histTotals.count+": "+selected.length+"\n"+t.histTotals.weight+": "+fmt(weight,3)+" кг\n"+t.histTotals.sum+": "+fmt(total,2)+" сом\n"+t.histTotals.left+": "+fmt(left,2)+" сом"+(debt>0?"\n"+t.histTotals.debt+": "+fmt(debt,2)+" сом":"");
+  await send(env,chat,summary);
+  await sendCsv(env,chat,"history_"+PREFIX+code+".csv",rows,t.hCap(dmy(from),dmy(to)));
+  await db.upsert("bot_settings",{setting_key:slotKey,setting_value:String(used+1),updated_at:new Date().toISOString()},"setting_key");
+  return send(env,chat,t.hDone);
+}
+async function historyStep(env,db,c,chat,txt,mine,t,lang){
+  const data=c.data||{};
+  if(txt===t.cancel){await db.putChat(chat,{step:"",data:{}});return send(env,chat,t.cancelled);}
+  if(c.step==="h_code"){
+    const code=mine.find(x=>clientNum(x)===clientNum(txt.replace(/^7777-?/,"")));
+    if(!code)return send(env,chat,t.hPickCode,keyboard(mine.map(x=>[PREFIX+x]).concat([[t.cancel]])));
+    await db.putChat(chat,{step:"h_per",data:{code}});
+    return send(env,chat,t.hAsk,keyboard([[t.h7,t.hM],[t.hPM,t.hC],[t.cancel]]));
+  }
+  if(c.step==="h_per"){
+    if(txt===t.hC){await db.putChat(chat,{step:"h_from",data});return send(env,chat,t.hFrom,keyboard([[t.cancel]]));}
+    const kind=txt===t.h7?"7d":txt===t.hM?"m":txt===t.hPM?"pm":"";
+    if(!kind)return send(env,chat,t.hAsk,keyboard([[t.h7,t.hM],[t.hPM,t.hC],[t.cancel]]));
+    await db.putChat(chat,{step:"",data:{}});
+    const [a,b]=historyPeriod(kind);
+    return historyRun(env,db,chat,data.code,a,b,lang,t);
+  }
+  if(c.step==="h_from"){
+    const from=parseHistoryDate(txt,false);
+    if(!from)return send(env,chat,t.hBadDate,keyboard([[t.cancel]]));
+    await db.putChat(chat,{step:"h_to",data:{code:data.code,from:from.getTime()}});
+    return send(env,chat,t.hTo,keyboard([[t.cancel]]));
+  }
+  const from=new Date(Number(data.from)),to=parseHistoryDate(txt,true);
+  if(!to||to<from)return send(env,chat,t.hBadDate,keyboard([[t.cancel]]));
+  await db.putChat(chat,{step:"",data:{}});
+  return historyRun(env,db,chat,data.code,from,to,lang,t);
+}
+async function supportLog(db,ticket,action,actor,details={}){
+  await db.addAction(actor?.type||"system",actor?.id||"",action,"support_ticket",ticket.ticket_no,details);
+}
+async function supportAdmins(db){return (await db.rows("bot_chat_sessions","select=chat_id&is_admin=eq.true")).map(x=>String(x.chat_id));}
+async function supportClose(env,db,ticket,reason,clientKey="supClosed"){
+  await db.updateSupport(ticket.ticket_no,{status:"closed",closed_at:new Date().toISOString(),source_payload:Object.assign({},ticket.source_payload||{},{close_reason:reason})});
+  const chat=String(ticket.source_payload?.client_chat_id||"");
+  const client=await db.chat(chat),lang=client.lang||"ru";
+  await send(env,chat,TX[lang][clientKey],menuKb(lang,client.admin));
+  if(ticket.assigned_admin)await send(env,ticket.assigned_admin,"Диалог №"+ticket.ticket_no+" завершён.",adminKb());
+  await supportLog(db,ticket,"support_closed",{type:"admin",id:ticket.assigned_admin||"system"},{reason});
+}
+async function supportRoute(env,db,m,c,chat,txt,lang){
+  const t=TX[lang],admin=!!c.admin;
+  const cmd=txt.match(/^\/take_(\d+)/i);
+  if(cmd&&admin){
+    const ticket=await db.supportTicket(cmd[1]);
+    if(!ticket||ticket.status!=="open")return send(env,chat,"Обращение №"+cmd[1]+" уже закрыто или принято.",adminKb());
+    const already=await db.assignedSupport(chat);
+    if(already)return send(env,chat,"Сначала завершите диалог №"+already.ticket_no+" (кнопка «⏹ Завершить диалог»).",keyboard([["⏹ Завершить диалог"]]));
+    const claimed=await db.patch("bot_support_tickets","ticket_no=eq."+encodeURIComponent(cmd[1])+"&status=eq.open",{status:"working",assigned_admin:chat,source_payload:Object.assign({},ticket.source_payload||{},{last_activity_at:new Date().toISOString()})});
+    if(!claimed?.length)return send(env,chat,"Обращение уже принял другой администратор.",adminKb());
+    const current=claimed[0],clientChat=String(current.source_payload.client_chat_id);
+    await send(env,chat,"Вы на связи с клиентом "+(current.client_code||"не привязан")+(current.client_name_snapshot?" · "+current.client_name_snapshot:"")+" (№"+current.ticket_no+"). Пишите ответ: он уйдёт клиенту.",keyboard([["⏹ Завершить диалог"]]));
+    for(const id of (current.source_payload.client_message_ids||[]))await telegram(env,"copyMessage",{chat_id:chat,from_chat_id:clientChat,message_id:id});
+    for(const a of await supportAdmins(db))if(a!==chat)await send(env,a,"Обращение №"+current.ticket_no+" принято администратором.");
+    const cc=await db.chat(clientChat);
+    await send(env,clientChat,TX[cc.lang||"ru"].supOn,keyboard([[TX[cc.lang||"ru"].supEnd]]));
+    await supportLog(db,current,"support_taken",{type:"admin",id:chat},{});
+    return true;
+  }
+  const assigned=admin?await db.assignedSupport(chat):null;
+  if(assigned){
+    if(txt==="⏹ Завершить диалог"||/^\/end\b/i.test(txt)){await supportClose(env,db,assigned,"closed by admin");return true;}
+    if(txt.startsWith("/"))return false;
+    await telegram(env,"copyMessage",{chat_id:String(assigned.source_payload.client_chat_id),from_chat_id:chat,message_id:m.message_id});
+    await db.updateSupport(assigned.ticket_no,{source_payload:Object.assign({},assigned.source_payload,{last_activity_at:new Date().toISOString()})});
+    return true;
+  }
+  const ticket=await db.clientSupport(chat);
+  if(ticket&&ticket.status==="working"){
+    if(txt===t.supEnd||/^\/end\b/i.test(txt)){await supportClose(env,db,ticket,"closed by client");return true;}
+    if(txt.startsWith("/"))return false;
+    await telegram(env,"copyMessage",{chat_id:ticket.assigned_admin,from_chat_id:chat,message_id:m.message_id});
+    await db.updateSupport(ticket.ticket_no,{source_payload:Object.assign({},ticket.source_payload,{last_activity_at:new Date().toISOString()})});
+    return true;
+  }
+  if(c.step==="sup_q"){
+    if(txt===t.cancel){await db.putChat(chat,{step:"",data:{}});await send(env,chat,t.cancelled,menuKb(lang,c.admin));return true;}
+    if(txt.startsWith("/")){await db.putChat(chat,{step:"",data:{}});return false;}
+    const codes=await db.codes(chat),clients=[];
+    for(const code of codes){const client=await db.client(code);if(client)clients.push(client);}
+    const info={code:codes.map(x=>PREFIX+x).join(", "),name:clients.find(x=>x.full_name)?.full_name||""};
+    const preview=txt||m.caption||"[вложение]";
+    const created=await db.createSupport(chat,info,m.message_id,preview);
+    await db.putChat(chat,{step:"",data:{}});
+    const admins=await supportAdmins(db);
+    for(const a of admins)await send(env,a,"🆘 Обращение №"+created.ticket_no+"\nКлиент: "+(info.code||"не привязан")+(info.name?" · "+info.name:"")+"\n«"+String(preview).slice(0,150)+"»\nПринять: /take_"+created.ticket_no);
+    await send(env,chat,t.supSent(created.ticket_no),menuKb(lang,c.admin));
+    await supportLog(db,created,"support_opened",{type:"client",id:chat},{client_code:info.code});
+    return true;
+  }
+  if(txt===t.m_sup||/^\/call\b/i.test(txt)){
+    if(ticket)return send(env,chat,t.supBusy(ticket.ticket_no),menuKb(lang,c.admin)),true;
+    await db.putChat(chat,{step:"sup_q",data:{}});
+    await send(env,chat,t.supAsk,keyboard([[t.cancel]]));
+    return true;
+  }
+  if(ticket&&ticket.status==="open"&&!c.step&&txt&&!txt.startsWith("/")&&![t.m_my,t.m_addr,t.m_hist,t.m_video,t.m_lang,t.m_sup,t.m_trk].includes(txt)){
+    const ids=(ticket.source_payload.client_message_ids||[]).slice();
+    if(ids.length<20)ids.push(m.message_id);
+    await db.updateSupport(ticket.ticket_no,{source_payload:Object.assign({},ticket.source_payload,{client_message_ids:ids,last_activity_at:new Date().toISOString()})});
+    await send(env,chat,t.supAdded,menuKb(lang,c.admin));
+    return true;
+  }
+  return false;
+}
+async function supportSweep(env,db){
+  const tickets=await db.rows("bot_support_tickets","select=*&status=in.(open,working)");
+  const now=Date.now();
+  for(const ticket of tickets){
+    const last=Date.parse(ticket.source_payload?.last_activity_at||ticket.created_at||0);
+    const limit=ticket.status==="working"?12*3600000:24*3600000;
+    if(last&&now-last>limit)await supportClose(env,db,ticket,ticket.status==="working"?"auto: inactive":"auto: no admin response",ticket.status==="working"?"supClosed":"supNoAnswer");
+  }
+}
+async function adminStats(db){
+  const [clients,links,parcels]=await Promise.all([
+    db.allClients(),db.rows("bot_client_telegram_links","select=client_code,chat_id"),
+    db.rows("bot_parcels","select=client_code,amount,issued,status")
+  ]);
+  const chats=new Set(links.map(x=>x.chat_id));
+  const linked=new Set(links.map(x=>x.client_code));
+  const waiting=parcels.filter(p=>!p.issued);
+  const debts=parcels.filter(p=>p.status==="долг"||p.status==="debt");
+  return "Подключено клиентов: "+linked.size+" (чатов "+chats.size+")\nБез ФИО: "+clients.filter(x=>linked.has(x.client_code)&&!x.full_name).length+
+    "\nНе выдано: "+waiting.length+" посылок на "+fmt(waiting.reduce((n,p)=>n+Number(p.amount||0),0),2)+" сом"+
+    "\nДолги: "+fmt(debts.reduce((n,p)=>n+Number(p.amount||0),0),2)+" сом";
+}
+async function adminRoute(env,db,m,c,chat,txt,lang){
+  const sendAdmin=(x,k=adminKb())=>send(env,chat,x,k);
+  const reset=()=>db.putChat(chat,{step:"",data:{}});
+  if(txt==="⬅️ Назад"||txt==="Отмена"){await reset();return send(env,chat,"Готово.",menuKb(lang,true));}
+  if(txt==="💬 Обращения"){
+    const open=await db.openSupport();
+    return sendAdmin(open.length?"Открытые обращения:\n"+open.map(x=>"№"+x.ticket_no+" · "+(x.client_code||"не привязан")+(x.client_name_snapshot?" · "+x.client_name_snapshot:"")+" → /take_"+x.ticket_no).join("\n"):"Открытых обращений нет.");
+  }
+  if(txt==="📊 Статистика")return sendAdmin(await adminStats(db));
+  if(txt==="🔍 Найти посылку"){await db.putChat(chat,{step:"a_find",data:{}});return sendAdmin("Трек-код (минимум 4 последних символа)?",keyboard([["Отмена"]]));}
+  if(c.step==="a_find"){
+    const q=norm(txt);
+    if(q.length<4||!/^[A-Z0-9]+$/.test(q))return sendAdmin("Введите минимум 4 последних символа трека (латинские буквы и цифры).",keyboard([["Отмена"]]));
+    const parcels=await db.rows("bot_parcels","select=*&order=received_at.desc");
+    const matches=parcels.filter(p=>!p.issued||p.status==="долг"||p.status==="debt").filter(p=>norm(p.tracking_code).endsWith(q)).slice(0,10);
+    await reset();
+    return sendAdmin(matches.length?matches.map(p=>p.tracking_code+"\n"+p.client_code+" · партия "+p.batch_name+(p.shelf?" · полка "+p.shelf:"")+"\n"+fmt(p.weight_kg,3)+" кг · "+fmt(p.amount,2)+" сом · "+(!p.issued?"ждёт выдачи":"выдан в долг")).join("\n\n"):"Такого трека нет.");
+  }
+  if(txt==="📢 Новость"){await db.putChat(chat,{step:"a_news_ru",data:{}});return sendAdmin("Пришлите текст новости на русском (можно с фото).",keyboard([["Отмена"]]));}
+  if(c.step==="a_news_ru"){
+    const photo=m.photo?.[m.photo.length-1]?.file_id||"";
+    const text=String(m.caption||m.text||"").trim();
+    if(!text)return sendAdmin("Пришлите текст новости на русском (можно с фото).",keyboard([["Отмена"]]));
+    await db.putChat(chat,{step:"a_news_ky",data:{ru:text,photo}});
+    return sendAdmin("Теперь текст на кыргызском. Или «Пропустить»: тогда всем уйдёт русский.",keyboard([["Пропустить"],["Отмена"]]));
+  }
+  if(c.step==="a_news_ky"){
+    const data=Object.assign({},c.data||{});if(txt!=="Пропустить")data.ky=txt;
+    await db.putChat(chat,{step:"a_news_aud",data});
+    return sendAdmin("Кому отправить?",keyboard([["Всем подключённым"],["Только с невыданными"],["Отмена"]]));
+  }
+  if(c.step==="a_news_aud"){
+    const kind=txt==="Всем подключённым"?"all":txt==="Только с невыданными"?"wait":"";
+    if(!kind)return sendAdmin("Выберите кнопкой.",keyboard([["Всем подключённым"],["Только с невыданными"],["Отмена"]]));
+    const links=await db.rows("bot_client_telegram_links","select=client_code,chat_id");
+    const parcels=kind==="wait"?await db.rows("bot_parcels","select=client_code&issued=eq.false"):[];
+    const allowed=kind==="wait"?new Set(parcels.map(p=>p.client_code)):null;
+    const chats=new Set(links.filter(x=>!allowed||allowed.has(x.client_code)).map(x=>x.chat_id));
+    const job="news-"+Date.now(), data=c.data||{};
+    const items=[];
+    for(const target of chats){
+      const dest=await db.chat(target),text=dest.lang==="ky"&&data.ky?data.ky:data.ru;
+      await db.insert("bot_broadcast_queue",{task:job,chat_id:String(target),message_text:text,photo_ref:data.photo||null,status:"pending",owner:chat,created_at:new Date().toISOString()});
+      items.push(target);
+    }
+    await reset();await supportLog(db,{ticket_no:job},"broadcast_created",{type:"admin",id:chat},{recipients:items.length,kind});
+    return sendAdmin("Поставлено в очередь: "+items.length+". Отправка очереди будет включена следующим этапом.");
+  }
+  if(txt==="✉️ Клиенту"){await db.putChat(chat,{step:"a_one_code",data:{}});return sendAdmin("Код клиента или телефон?",keyboard([["Отмена"]]));}
+  if(c.step==="a_one_code"){
+    const q=phoneDigits(txt);
+    const clients=await db.allClients();
+    const targets=q.length>=7?clients.filter(x=>phoneDigits(x.phone).slice(-9)===q.slice(-9)):clients.filter(x=>clientNum(x.client_code)===clientNum(q));
+    const codes=new Set(targets.map(x=>x.client_code));
+    const links=await db.rows("bot_client_telegram_links","select=client_code,chat_id");
+    const chats=[...new Set(links.filter(x=>codes.has(x.client_code)).map(x=>x.chat_id))];
+    if(!chats.length){await reset();return sendAdmin("У этого клиента нет Telegram.");}
+    await db.putChat(chat,{step:"a_one_text",data:{chats}});
+    return sendAdmin("Отправьте или перешлите сообщение (текст, фото, видео, файл, голосовое). Клиент получит его от бота.",keyboard([["Отмена"]]));
+  }
+  if(c.step==="a_one_text"){
+    const targets=c.data.chats||[];
+    for(const target of targets)await telegram(env,"copyMessage",{chat_id:target,from_chat_id:chat,message_id:m.message_id});
+    await reset();return sendAdmin("Отправлено в чатов: "+targets.length+".");
+  }
+  if(txt==="🙋 Запросить ФИО"){
+    const links=await db.rows("bot_client_telegram_links","select=client_code,chat_id");
+    const clients=await db.allClients(), missing=new Set(clients.filter(x=>!x.full_name).map(x=>x.client_code));
+    const byChat={};links.filter(x=>missing.has(x.client_code)).forEach(x=>(byChat[x.chat_id]??=[]).push(x.client_code));
+    for(const [target,codes] of Object.entries(byChat)){
+      const dest=await db.chat(target);await db.putChat(target,{step:"fio_old",data:{codes}});
+      await send(env,target,TX[dest.lang||"ru"].askFio,menuKb(dest.lang||"ru",dest.admin));
+    }
+    return sendAdmin("Запрос ФИО отправлен: "+Object.keys(byChat).length+" чатов.");
+  }
+  if(txt==="🎥 Загрузить видео"){await db.putChat(chat,{step:"a_video",data:{}});return sendAdmin("Пришлите видеоинструкцию.",keyboard([["Отмена"]]));}
+  if(c.step==="a_video"){
+    const file=m.video?.file_id||m.video_note?.file_id||((m.document&&/video/.test(m.document.mime_type||""))?m.document.file_id:"");
+    if(!file)return sendAdmin("Пришлите видео файлом или как видео.",keyboard([["Отмена"]]));
+    await db.upsert("bot_settings",{setting_key:"video_file_id",setting_value:file,updated_at:new Date().toISOString()},"setting_key");
+    await reset();return sendAdmin("Видеоинструкция сохранена. Новые клиенты получат её вместе с адресом.");
+  }
+  return sendAdmin("Выберите действие.");
+}
+
 async function processMessage(env,db,m){
   if(!m?.chat?.id)return;
   const chat=String(m.chat.id),txt=String(m.text||"").trim();
@@ -203,6 +514,13 @@ async function processMessage(env,db,m){
   const validPhone=!!contact||/^[+\d][\d\s()+-]{7,}$/.test(txt);
   const mine=await db.codes(chat);
 
+  if(/^\/admin\b/i.test(txt)){
+    const key=txt.replace(/^\/admin\s*/i,"");
+    const staff=key?await authenticateAdmin(db,chat,key):null;
+    if(!staff)return reply("Нет доступа.");
+    c=await db.chat(chat);
+    return send(env,chat,"Вы вошли как админ: "+(staff.display_name||"администратор")+". Кнопка «⚙️ Админ» в меню.",menuKb(lang,true));
+  }
   if(/^\/stop/i.test(txt)){
     await db.unlinkChat(chat);
     await db.patch("bot_telegram_accounts","chat_id=eq."+encodeURIComponent(chat),{connected:false,status:"stopped",updated_at:new Date().toISOString()});
@@ -310,6 +628,10 @@ async function processMessage(env,db,m){
     return reply(t.askFio,{remove_keyboard:true});
   }
   if(c.step==="phone")return reply(t.askPhone,phoneKb(t));
+  if(c.step.indexOf("h_")===0){
+    if(txt.startsWith("/")||[t.m_my,t.m_addr,t.m_video,t.m_lang,t.m_trk,t.m_sup].includes(txt)){await db.putChat(chat,{step:"",data:{}});c=await db.chat(chat);}
+    else return historyStep(env,db,c,chat,txt,mine,t,lang);
+  }
   if(c.step==="trk"){
     await db.putChat(chat,{step:"",data:{}});
     if(txt===t.cancel)return reply(t.cancelled);
