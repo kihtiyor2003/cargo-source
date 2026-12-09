@@ -219,6 +219,12 @@ async function sendCodeAddress(env,db,chat,code,lang,admin){
   await send(env,chat,address.replace(/\{КОД\}/g,code));
 }
 
+function safeEqual(a,b){
+  const x=new TextEncoder().encode(String(a||"")),y=new TextEncoder().encode(String(b||""));
+  if(x.length!==y.length)return false;
+  let diff=0;for(let i=0;i<x.length;i++)diff|=x[i]^y[i];
+  return diff===0;
+}
 async function sha256(value){
   const bytes=new TextEncoder().encode(String(value));
   const digest=await crypto.subtle.digest("SHA-256",bytes);
@@ -919,7 +925,7 @@ export default {
     const url=new URL(request.url);
     if(request.method==="GET"&&url.pathname==="/health")return Response.json({ok:true,service:"cargo-telegram-migration-test",time:new Date().toISOString()});
     if(request.method==="POST"&&url.pathname.startsWith("/internal/")){
-      if(!env.INTERNAL_API_SECRET||request.headers.get("X-Cargo-Internal-Secret")!==env.INTERNAL_API_SECRET)return new Response("Unauthorized",{status:401});
+      if(!env.INTERNAL_API_SECRET||!safeEqual(request.headers.get("X-Cargo-Internal-Secret"),env.INTERNAL_API_SECRET))return new Response("Unauthorized",{status:401});
       if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)return new Response("Worker secrets are not configured",{status:503});
       const db=new Store(env);let body;try{body=await request.json();}catch{return new Response("Bad JSON",{status:400});}
       try{
@@ -936,7 +942,7 @@ export default {
     }
     if(request.method!=="POST"||url.pathname!=="/webhook")return new Response("Not found",{status:404});
     const supplied=request.headers.get("X-Telegram-Bot-Api-Secret-Token")||"";
-    if(!env.WEBHOOK_SECRET||supplied!==env.WEBHOOK_SECRET)return new Response("Unauthorized",{status:401});
+    if(!env.WEBHOOK_SECRET||!safeEqual(supplied,env.WEBHOOK_SECRET))return new Response("Unauthorized",{status:401});
     if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)return new Response("Worker secrets are not configured",{status:503});
     let update;
     try{update=await request.json();}catch{return new Response("Bad JSON",{status:400});}
