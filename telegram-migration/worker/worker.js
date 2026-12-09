@@ -389,67 +389,43 @@ async function supportClose(env,db,ticket,reason,clientKey="supClosed"){
 }
 async function supportRoute(env,db,m,c,chat,txt,lang){
   const t=TX[lang],admin=!!c.admin;
-  const cmd=txt.match(/^\/take_(\d+)/i);
-  if(cmd&&admin){
-    const ticket=await db.supportTicket(cmd[1]);
-    if(!ticket||ticket.status!=="open")return send(env,chat,"Обращение №"+cmd[1]+" уже закрыто или принято.",adminKb());
-    const already=await db.assignedSupport(chat);
-    if(already)return send(env,chat,"Сначала завершите диалог №"+already.ticket_no+" (кнопка «⏹ Завершить диалог»).",keyboard([["⏹ Завершить диалог"]]));
-    const claimed=await db.patch("bot_support_tickets","ticket_no=eq."+encodeURIComponent(cmd[1])+"&status=eq.open",{status:"working",assigned_admin:chat,source_payload:Object.assign({},ticket.source_payload||{},{last_activity_at:new Date().toISOString()})});
-    if(!claimed?.length)return send(env,chat,"Обращение уже принял другой администратор.",adminKb());
-    const current=claimed[0],clientChat=String(current.source_payload.client_chat_id);
-    await send(env,chat,"Вы на связи с клиентом "+(current.client_code||"не привязан")+(current.client_name_snapshot?" · "+current.client_name_snapshot:"")+" (№"+current.ticket_no+"). Пишите ответ: он уйдёт клиенту.",keyboard([["⏹ Завершить диалог"]]));
-    for(const id of (current.source_payload.client_message_ids||[]))await telegram(env,"copyMessage",{chat_id:chat,from_chat_id:clientChat,message_id:id});
-    for(const a of await supportAdmins(db))if(a!==chat)await send(env,a,"Обращение №"+current.ticket_no+" принято администратором.");
-    const cc=await db.chat(clientChat);
-    await send(env,clientChat,TX[cc.lang||"ru"].supOn,keyboard([[TX[cc.lang||"ru"].supEnd]]));
-    await supportLog(db,current,"support_taken",{type:"admin",id:chat},{});
-    return true;
-  }
-  const assigned=admin?await db.assignedSupport(chat):null;
-  if(assigned){
-    if(txt==="⏹ Завершить диалог"||/^\/end\b/i.test(txt)){await supportClose(env,db,assigned,"closed by admin");return true;}
-    if(txt.startsWith("/"))return false;
-    await telegram(env,"copyMessage",{chat_id:String(assigned.source_payload.client_chat_id),from_chat_id:chat,message_id:m.message_id});
-    await db.updateSupport(assigned.ticket_no,{source_payload:Object.assign({},assigned.source_payload,{last_activity_at:new Date().toISOString()})});
-    return true;
-  }
-  // Dual-role chats may explicitly open a client support ticket; other admin messages stay in admin flow.
-  if(admin&&c.step!=="sup_q"&&txt!==t.m_sup)return false;
-  const ticket=await db.clientSupport(chat);
-  if(ticket&&ticket.status==="working"){
-    if(txt===t.supEnd||/^\/end\b/i.test(txt)){await supportClose(env,db,ticket,"closed by client");return true;}
-    if(txt.startsWith("/"))return false;
-    await telegram(env,"copyMessage",{chat_id:ticket.assigned_admin,from_chat_id:chat,message_id:m.message_id});
-    await db.updateSupport(ticket.ticket_no,{source_payload:Object.assign({},ticket.source_payload,{last_activity_at:new Date().toISOString()})});
-    return true;
-  }
+  // Support is deliberately one-shot: no live chat, no follow-up message collection.
   if(c.step==="sup_q"){
-    if(txt===t.cancel||txt===t.back){await db.putChat(chat,{step:"",data:{}});await send(env,chat,t.cancelled,menuKb(lang,c.admin));return true;}
-    if([t.m_my,t.m_addr,t.m_video,t.m_lang,t.m_trk,t.m_hist].includes(txt)||txt.startsWith("/")){await db.putChat(chat,{step:"",data:{}});return false;}
+    if(txt===t.cancel||txt===t.back){
+      await db.putChat(chat,{step:"",data:{}});
+      await send(env,chat,t.cancelled,menuKb(lang,c.admin));
+      return true;
+    }
+    if([t.m_my,t.m_addr,t.m_video,t.m_lang,t.m_trk,t.m_hist].includes(txt)||txt.startsWith("/")){
+      await db.putChat(chat,{step:"",data:{}});
+      return false;
+    }
     const codes=await db.codes(chat),clients=[];
     for(const code of codes){const client=await db.client(code);if(client)clients.push(client);}
     const info={code:codes.map(x=>PREFIX+x).join(", "),name:clients.find(x=>x.full_name)?.full_name||""};
     const preview=txt||m.caption||"[вложение]";
     const created=await db.createSupport(chat,info,m.message_id,preview);
+    // Close the one-message capture immediately, before notifying admins.
     await db.putChat(chat,{step:"",data:{}});
     const admins=await supportAdmins(db);
-    for(const a of admins)await send(env,a,"🆘 Обращение №"+created.ticket_no+"\nКлиент: "+(info.code||"не привязан")+(info.name?" · "+info.name:"")+"\n«"+String(preview).slice(0,150)+"»\nПринять: /take_"+created.ticket_no);
+    for(const a of admins){
+      await send(env,a,"🆘 Обращение №"+created.ticket_no+"\nКлиент: "+(info.code||"не привязан")+(info.name?" · "+info.name:"")+"\nСообщение клиента:");
+      await telegram(env,"copyMessage",{chat_id:a,from_chat_id:chat,message_id:m.message_id});
+    }
     await send(env,chat,t.supSent(created.ticket_no),menuKb(lang,c.admin));
     await supportLog(db,created,"support_opened",{type:"client",id:chat},{client_code:info.code});
     return true;
   }
+  // Admin may inspect the ticket list, but taking a ticket never starts a live chat.
+  const cmd=txt.match(/^\/take_(\d+)/i);
+  if(cmd&&admin){
+    const ticket=await db.supportTicket(cmd[1]);
+    return send(env,chat,ticket?"Обращение №"+cmd[1]+" получено. Переписка с клиентом не открывается.":"Обращение не найдено.",adminKb()),true;
+  }
+  if(admin)return false;
   if(txt===t.m_sup||/^\/call\b/i.test(txt)){
-    if(ticket)return send(env,chat,t.supBusy(ticket.ticket_no),menuKb(lang,c.admin)),true;
     await db.putChat(chat,{step:"sup_q",data:{}});
     await send(env,chat,t.supAsk,keyboard([[t.cancel]]));
-    return true;
-  }
-  if(ticket&&ticket.status==="open"&&!c.step&&txt&&!txt.startsWith("/")&&![t.m_my,t.m_addr,t.m_hist,t.m_video,t.m_lang,t.m_sup,t.m_trk].includes(txt)){
-    const ids=(ticket.source_payload.client_message_ids||[]).slice();
-    if(ids.length<20)ids.push(m.message_id);
-    await db.updateSupport(ticket.ticket_no,{source_payload:Object.assign({},ticket.source_payload,{client_message_ids:ids,last_activity_at:new Date().toISOString()})});
-    await send(env,chat,t.supAdded,menuKb(lang,c.admin));
     return true;
   }
   return false;
