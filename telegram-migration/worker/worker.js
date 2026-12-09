@@ -27,7 +27,7 @@ const TX = {
     supEnd:"⏹ Завершить диалог", supClosed:"Диалог завершён. Спасибо!",
     supNoAnswer:"Администраторы сейчас заняты. Напишите позже или попробуйте ещё раз.",
     issued:(n,sum,debt)=>"Выдано: "+n+" посылок на "+fmt(sum,2)+" сом. Спасибо!"+(debt>0?"\nВ долг: "+fmt(debt,2)+" сом.":""),
-    m_hist:"📄 История", cancel:"↩️ Отмена", cancelled:"Отменено.",
+    m_hist:"📄 История", cancel:"↩️ Отмена", back:"⬅️ Назад", cancelled:"Отменено.",
     h7:"7 дней",hM:"Этот месяц",hPM:"Прошлый месяц",hC:"Свои даты",hAsk:"За какой период сформировать историю посылок?",hPickCode:"По какому коду?",hFrom:"Введите дату начала: ДД.ММ.ГГГГ (например 01.11.2026)",hTo:"Введите дату окончания: ДД.ММ.ГГГГ",hBadDate:"Не понял дату. Напишите в виде ДД.ММ.ГГГГ (конец не раньше начала).",hTooLong:"Период не больше 12 месяцев.",hLimit:"Лимит: 5 запросов в сутки. Попробуйте завтра.",hNone:"За этот период посылок нет.",hDone:"Готово.",hCap:(a,b)=>"История посылок: "+a+" — "+b,
     histTitle:"История посылок",histClient:"Клиент",histPeriod:"Период",histGenerated:"Сформировано",fio:"Имя",histCols:{no:"№",date:"Дата",batch:"Партия",track:"Трек",weight:"Вес, кг",amount:"Сумма, сом",status:"Статус"},histWaiting:"ждёт выдачи",histIssued:"выдан",histDebt:"в долг",histTotals:{count:"Посылок за период",weight:"Общий вес, кг",sum:"Сумма за период, сом",left:"Не выдано, сом",debt:"Долг по всем партиям, сом"},
     h7:"7 дней", hM:"Этот месяц", hPM:"Прошлый месяц", hC:"Свои даты",
@@ -64,7 +64,7 @@ const TX = {
     supEnd:"⏹ Диалогду аягына чыгаруу", supClosed:"Диалог аяктады. Рахмат!",
     supNoAnswer:"Администраторлор азыр бош эмес. Кийинчерээк жазыңыз же кайра аракет кылыңыз.",
     issued:(n,sum,debt)=>"Берилди: "+n+" посылка, "+fmt(sum,2)+" сом. Рахмат!"+(debt>0?"\nКарызга: "+fmt(debt,2)+" сом.":""),
-    m_hist:"📄 Тарых", cancel:"↩️ Жокко чыгаруу", cancelled:"Жокко чыгарылды.",
+    m_hist:"📄 Тарых", cancel:"↩️ Жокко чыгаруу", back:"⬅️ Артка", cancelled:"Жокко чыгарылды.",
     h7:"7 күн",hM:"Бул ай",hPM:"Өткөн ай",hC:"Өз даталарым",hAsk:"Кайсы мезгил үчүн посылкалардын тарыхын түзөйүн?",hPickCode:"Кайсы код боюнча?",hFrom:"Башталыш датасын жазыңыз: КК.АА.ЖЖЖЖ (мисалы 01.11.2026)",hTo:"Аяктоо датасын жазыңыз: КК.АА.ЖЖЖЖ",hBadDate:"Датаны түшүнгөн жокмун. КК.АА.ЖЖЖЖ түрүндө жазыңыз (аягы башталыштан эрте болбосун).",hTooLong:"Мезгил 12 айдан ашпасын.",hLimit:"Лимит: суткасына 5 суроо. Эртең аракет кылыңыз.",hNone:"Бул мезгилде посылка жок.",hDone:"Даяр.",hCap:(a,b)=>"Посылкалар тарыхы: "+a+" — "+b,
     histTitle:"Посылкалар тарыхы",histClient:"Кардар",histPeriod:"Мезгил",histGenerated:"Түзүлгөн күнү",fio:"Аты",histCols:{no:"№",date:"Датасы",batch:"Партия",track:"Трек",weight:"Салмагы, кг",amount:"Суммасы, сом",status:"Абалы"},histWaiting:"берүүнү күтүүдө",histIssued:"берилди",histDebt:"карызга",histTotals:{count:"Мезгилдеги посылка",weight:"Жалпы салмак, кг",sum:"Мезгил боюнча сумма, сом",left:"Берилбеген, сом",debt:"Бардык партиялар боюнча карыз, сом"},
     h7:"7 күн", hM:"Бул ай", hPM:"Өткөн ай", hC:"Өз даталарым",
@@ -423,7 +423,7 @@ async function supportRoute(env,db,m,c,chat,txt,lang){
     return true;
   }
   if(c.step==="sup_q"){
-    if(txt===t.cancel){await db.putChat(chat,{step:"",data:{}});await send(env,chat,t.cancelled,menuKb(lang,c.admin));return true;}
+    if(txt===t.cancel||txt===t.back){await db.putChat(chat,{step:"",data:{}});await send(env,chat,t.cancelled,menuKb(lang,c.admin));return true;}
     if(txt.startsWith("/")){await db.putChat(chat,{step:"",data:{}});return false;}
     const codes=await db.codes(chat),clients=[];
     for(const code of codes){const client=await db.client(code);if(client)clients.push(client);}
@@ -598,17 +598,23 @@ async function adminRoute(env,db,m,c,chat,txt,lang){
   return sendAdmin("Выберите действие.");
 }
 
-async function processMessage(env,db,m){
+async function processMessage(env,db,m,preloaded={}){
   if(!m?.chat?.id)return;
   const chat=String(m.chat.id),txt=String(m.text||"").trim();
-  let c=await db.chat(chat);
+  let c=preloaded.session||await db.chat(chat);
   let lang=c.lang||"ru",t=TX[lang];
-  const reply=(s,k)=>send(env,chat,s,k||menuKb(lang,c.admin));
+  const reply=(s,k)=>{
+    let markup=k||menuKb(lang,c.admin);
+    if(markup?.remove_keyboard)markup=keyboard([[t.back]]);
+    else if(Array.isArray(markup?.keyboard)&&!markup.keyboard.some(row=>row.some(item=>(typeof item==="string"?item:item?.text)===t.back)))
+      markup=Object.assign({},markup,{keyboard:markup.keyboard.concat([[t.back]])});
+    return send(env,chat,s,markup);
+  };
   const contact=m.contact||null;
   const shared=!!(contact&&m.from&&contact.user_id===m.from.id);
   const phone=phoneDigits(contact?contact.phone_number:txt);
   const validPhone=!!contact||/^[+\d][\d\s()+-]{7,}$/.test(txt);
-  const mine=await db.codes(chat);
+  const mine=preloaded.codes||await db.codes(chat);
 
   if(/^\/admin\b/i.test(txt)){
     const key=txt.replace(/^\/admin\s*/i,"");
@@ -646,6 +652,16 @@ async function processMessage(env,db,m){
   if(await supportRoute(env,db,m,c,chat,txt,lang))return;
   if(txt==="⚙️ Админ"&&c.admin)return reply("Админ-меню",adminKb());
   if(c.admin&&(c.step.startsWith("a_")||["📢 Новость","✉️ Клиенту","💬 Чат с клиентом","💬 Обращения","🔍 Найти посылку","📊 Статистика","🙋 Запросить ФИО","🎥 Загрузить видео","⬅️ Назад"].includes(txt)))return adminRoute(env,db,m,c,chat,txt,lang);
+
+  const mainActions=[t.m_my,t.m_addr,t.m_video,t.m_lang,t.m_trk,t.m_sup,t.m_hist];
+  if(c.step&&(txt===t.back||txt===t.cancel||txt==="/back"||txt==="/menu")){
+    await db.putChat(chat,{step:"",data:{}});
+    return send(env,chat,t.cancelled,menuKb(lang,c.admin));
+  }
+  if(c.step&&mainActions.includes(txt)){
+    await db.putChat(chat,{step:"",data:{}});
+    c=await db.chat(chat);
+  }
 
   if(c.step==="code"){
     if(txt===t.noCode){await db.putChat(chat,{step:"phone",data:{}});return reply(t.askPhone,phoneKb(t));}
@@ -940,9 +956,7 @@ async function handleUpdate(env,update){
   if(!Array.isArray(dedupe)||dedupe.length===0)return;
   if(!update.message)return;
   const chat=String(update.message.chat?.id||"");
-  const session=await db.chat(chat);
-  const clientTicket=await db.clientSupport(chat);
-  const adminTicket=await db.assignedSupport(chat);
+  const [session,clientTicket,adminTicket,codes]=await Promise.all([db.chat(chat),db.clientSupport(chat),db.assignedSupport(chat),db.codes(chat)]);
   const bypassRate=!!(clientTicket||adminTicket||session.step==="sup_q");
   const lease=crypto.randomUUID();
   const claim=await db.rpc("bot_claim_chat_update",{p_chat_id:chat,p_token:lease,p_now:new Date().toISOString(),p_bypass_rate:bypassRate});
@@ -952,7 +966,7 @@ async function handleUpdate(env,update){
     throw new Error("Chat is busy; Telegram should retry this update");
   }
   try {
-    await processMessage(env,db,update.message);
+    await processMessage(env,db,update.message,{session,codes});
   } catch(err) {
     await db.remove("bot_update_deduplication","update_id=eq."+encodeURIComponent(update.update_id)).catch(()=>{});
     throw err;
