@@ -25,6 +25,7 @@ const TX = {
     supOn:"Администратор на связи. Пишите сюда. Чтобы закончить, нажмите «Завершить диалог».",
     supEnd:"⏹ Завершить диалог", supClosed:"Диалог завершён. Спасибо!",
     supNoAnswer:"Администраторы сейчас заняты. Напишите позже или попробуйте ещё раз.",
+    issued:(n,sum,debt)=>"Выдано: "+n+" посылок на "+fmt(sum,2)+" сом. Спасибо!"+(debt>0?"\nВ долг: "+fmt(debt,2)+" сом.":""),
     m_hist:"📄 История", cancel:"↩️ Отмена", cancelled:"Отменено.",
     h7:"7 дней",hM:"Этот месяц",hPM:"Прошлый месяц",hC:"Свои даты",hAsk:"За какой период сформировать историю посылок?",hPickCode:"По какому коду?",hFrom:"Введите дату начала: ДД.ММ.ГГГГ (например 01.11.2026)",hTo:"Введите дату окончания: ДД.ММ.ГГГГ",hBadDate:"Не понял дату. Напишите в виде ДД.ММ.ГГГГ (конец не раньше начала).",hTooLong:"Период не больше 12 месяцев.",hLimit:"Лимит: 5 запросов в сутки. Попробуйте завтра.",hNone:"За этот период посылок нет.",hDone:"Готово.",hCap:(a,b)=>"История посылок: "+a+" — "+b,
     histTitle:"История посылок",histCols:{no:"№",date:"Дата",batch:"Партия",track:"Трек",weight:"Вес, кг",amount:"Сумма, сом",status:"Статус"},histWaiting:"ждёт выдачи",histIssued:"выдан",histDebt:"в долг",histTotals:{count:"Посылок за период",weight:"Общий вес, кг",sum:"Сумма за период, сом",left:"Не выдано, сом",debt:"Долг по всем партиям, сом"},
@@ -61,6 +62,7 @@ const TX = {
     supOn:"Администратор байланышта. Ушул жерге жазыңыз. Бүтүрүү үчүн «Диалогду аягына чыгаруу» баскычын басыңыз.",
     supEnd:"⏹ Диалогду аягына чыгаруу", supClosed:"Диалог аяктады. Рахмат!",
     supNoAnswer:"Администраторлор азыр бош эмес. Кийинчерээк жазыңыз же кайра аракет кылыңыз.",
+    issued:(n,sum,debt)=>"Берилди: "+n+" посылка, "+fmt(sum,2)+" сом. Рахмат!"+(debt>0?"\nКарызга: "+fmt(debt,2)+" сом.":""),
     m_hist:"📄 Тарых", cancel:"↩️ Жокко чыгаруу", cancelled:"Жокко чыгарылды.",
     h7:"7 күн",hM:"Бул ай",hPM:"Өткөн ай",hC:"Өз даталарым",hAsk:"Кайсы мезгил үчүн посылкалардын тарыхын түзөйүн?",hPickCode:"Кайсы код боюнча?",hFrom:"Башталыш датасын жазыңыз: КК.АА.ЖЖЖЖ (мисалы 01.11.2026)",hTo:"Аяктоо датасын жазыңыз: КК.АА.ЖЖЖЖ",hBadDate:"Датаны түшүнгөн жокмун. КК.АА.ЖЖЖЖ түрүндө жазыңыз (аягы башталыштан эрте болбосун).",hTooLong:"Мезгил 12 айдан ашпасын.",hLimit:"Лимит: суткасына 5 суроо. Эртең аракет кылыңыз.",hNone:"Бул мезгилде посылка жок.",hDone:"Даяр.",hCap:(a,b)=>"Посылкалар тарыхы: "+a+" — "+b,
     histTitle:"Посылкалар тарыхы",histCols:{no:"№",date:"Датасы",batch:"Партия",track:"Трек",weight:"Салмагы, кг",amount:"Суммасы, сом",status:"Абалы"},histWaiting:"берүүнү күтүүдө",histIssued:"берилди",histDebt:"карызга",histTotals:{count:"Мезгилдеги посылка",weight:"Жалпы салмак, кг",sum:"Мезгил боюнча сумма, сом",left:"Берилбеген, сом",debt:"Бардык партиялар боюнча карыз, сом"},
@@ -770,6 +772,110 @@ async function runBroadcastQueue(env,db){
     }
   }
 }
+
+async function clientPersonalLink(env,db,code){
+  const page=await db.setting("personal_page_url");
+  if(!page||!env.CLIENT_LINK_SECRET)return "";
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.CLIENT_LINK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const sig=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("client:"+clientNum(code)));
+  const token=Array.from(new Uint8Array(sig)).map(b=>b.toString(16).padStart(2,"0")).join("").slice(0,24);
+  return page+(page.includes("#")?"&":"#")+"c="+clientNum(code)+"&t="+token;
+}
+async function markUnavailable(db,chat,description){
+  const d=String(description||"");
+  if(/bot was blocked|chat not found|user is deactivated|bot was kicked|kicked from the group/i.test(d)){
+    await db.patch("bot_telegram_accounts","chat_id=eq."+encodeURIComponent(chat),{connected:false,status:"недоступен: "+d.slice(0,150),updated_at:new Date().toISOString()});
+    return true;
+  }
+  return false;
+}
+async function notifyBatch(env,db,batch){
+  const parcels=await db.rows("bot_parcels","select=*&batch_name=eq."+encodeURIComponent(batch)+"&issued=eq.false");
+  if(!parcels.length)return {ok:false,error:"В партии «"+batch+"» нет невыданных посылок"};
+  const by={};
+  parcels.forEach(p=>{
+    const k=String(p.client_code),o=by[k]||(by[k]={code:k,n:0,kg:0,sum:0});
+    o.n++;o.kg+=Number(p.weight_kg||0);o.sum+=Number(p.amount||0);
+  });
+  const links=await db.rows("bot_client_telegram_links","select=client_code,chat_id");
+  const result={ok:true,sent:0,skipped:0,errors:0,noLink:0};
+  for(const [code,o] of Object.entries(by)){
+    const chats=links.filter(x=>x.client_code===code).map(x=>String(x.chat_id));
+    if(!chats.length){result.noLink++;continue;}
+    const sig=o.n+"|"+fmt(o.sum,2);
+    for(const chat of chats){
+      const prior=await db.one("bot_notification_log","select=notification_id,source_payload&batch_name=eq."+encodeURIComponent(batch)+"&client_code=eq."+encodeURIComponent(code)+"&chat_id=eq."+encodeURIComponent(chat)+"&status=eq.sent");
+      if(prior&&prior.source_payload?.signature===sig){result.skipped++;continue;}
+      const c=await db.chat(chat),lang=c.lang==="ky"?"ky":"ru",link=await clientPersonalLink(env,db,code);
+      const text=lang==="ky"
+        ?"Саламатсызбы! Партия "+batch+".\nКардар "+PREFIX+code+": "+o.n+" посылка келди, салмагы "+fmt(o.kg,3)+" кг, төлөө керек: "+fmt(o.sum,2)+" сом."+(link?"\nПосылкаларды көрүү: "+link:"")
+        :"Здравствуйте! Партия "+batch+".\nКлиент "+PREFIX+code+": приехало "+o.n+" посылок, вес "+fmt(o.kg,3)+" кг, к оплате "+fmt(o.sum,2)+" сом."+(link?"\nСмотреть посылки: "+link:"");
+      try{
+        await send(env,chat,text,menuKb(lang,c.admin));
+        await db.insert("bot_notification_log",{batch_name:String(batch),client_code:code,chat_id:chat,parcel_count:o.n,amount:o.sum,sent_at:new Date().toISOString(),status:"sent",source_payload:{signature:sig,weight_kg:o.kg}});
+        result.sent++;
+      }catch(err){
+        result.errors++;await markUnavailable(db,chat,String(err));
+        await db.insert("bot_notification_log",{batch_name:String(batch),client_code:code,chat_id:chat,parcel_count:o.n,amount:o.sum,sent_at:new Date().toISOString(),status:"error",source_payload:{signature:sig,error:String(err).slice(0,200)}});
+      }
+    }
+  }
+  return result;
+}
+async function notifyIssued(env,db,items){
+  const links=await db.rows("bot_client_telegram_links","select=client_code,chat_id"),result={sent:0,errors:0};
+  for(const item of items||[]){
+    const code=String(item.client_code||""),chats=links.filter(x=>x.client_code===code).map(x=>String(x.chat_id));
+    for(const chat of chats){
+      const c=await db.chat(chat),t=TX[c.lang==="ky"?"ky":"ru"];
+      const n=Number(item.count||0),sum=Number(item.amount||0),debt=Number(item.debt||0);
+      try{
+        await send(env,chat,t.issued(n,sum,debt),menuKb(c.lang,c.admin));
+        await db.insert("bot_notification_log",{batch_name:null,client_code:code,chat_id:chat,parcel_count:n,amount:sum,sent_at:new Date().toISOString(),status:"issued",source_payload:{kind:"issued",debt}});
+        result.sent++;
+      }catch(err){result.errors++;await markUnavailable(db,chat,String(err));}
+    }
+  }
+  return result;
+}
+function russianWord(n){const x=Math.abs(Number(n))%100,y=x%10;if(x>10&&x<20)return "посылок";if(y>1&&y<5)return "посылки";if(y===1)return "посылка";return "посылок";}
+async function remindUnissued(env,db){
+  const [parcels,links]=await Promise.all([
+    db.rows("bot_parcels","select=client_code,received_at,weight_kg,amount,issued&issued=eq.false"),
+    db.rows("bot_client_telegram_links","select=client_code,chat_id")
+  ]);
+  const groups={};
+  parcels.forEach(p=>{
+    const code=String(p.client_code),o=groups[code]||(groups[code]={code,n:0,kg:0,sum:0,oldest:new Date(p.received_at)});
+    o.n++;o.kg+=Number(p.weight_kg||0);o.sum+=Number(p.amount||0);
+    if(new Date(p.received_at)<o.oldest)o.oldest=new Date(p.received_at);
+  });
+  const old=await db.rows("bot_reminders","select=*"),state={};old.forEach(x=>state[x.client_code]=x);
+  for(const code of Object.keys(state))if(!groups[code])await db.remove("bot_reminders","client_code=eq."+encodeURIComponent(code));
+  const days=Math.max(1,Number(await db.setting("remind_days"))||7),max=Math.max(1,Number(await db.setting("remind_max"))||3);
+  const page=await db.setting("personal_page_url"),now=Date.now(),result={sent:0,errors:0};
+  for(const [code,o] of Object.entries(groups)){
+    const st=state[code],count=Number(st?.sent_count||0);
+    if(count>=max)continue;
+    const ref=count===0?o.oldest:new Date(st?.last_sent_at||o.oldest);
+    if(now-ref.getTime()<days*86400000)continue;
+    const chats=links.filter(x=>x.client_code===code).map(x=>String(x.chat_id));
+    if(!chats.length)continue;
+    const link=await clientPersonalLink(env,db,code);
+    const elapsed=Math.floor((now-o.oldest.getTime())/86400000);
+    const text="Напоминание "+(count+1)+" из "+max+". Клиент "+PREFIX+code+": ваши посылки ждут выдачи: "+
+      o.n+" "+russianWord(o.n)+", вес "+fmt(o.kg,3)+" кг, к оплате "+fmt(o.sum,2)+" сом. Самая старая приехала "+
+      elapsed+" дн. назад."+(link?"\nСмотреть посылки: "+link:"");
+    let ok=false;
+    for(const chat of chats){
+      try{await send(env,chat,text,menuKb((await db.chat(chat)).lang||"ru"));ok=true;result.sent++;}
+      catch(err){result.errors++;await markUnavailable(db,chat,String(err));}
+    }
+    if(ok)await db.upsert("bot_reminders",{client_code:code,sent_count:count+1,last_sent_at:new Date().toISOString()},"client_code");
+  }
+  return result;
+}
+
 async function handleUpdate(env,update){
   if(!update?.update_id)return;
   const db=new Store(env);
@@ -786,14 +892,29 @@ async function handleUpdate(env,update){
 export default {
   async scheduled(event,env,ctx){
     const db=new Store(env);
-    ctx.waitUntil(Promise.all([
-      runBroadcastQueue(env,db),
-      supportSweep(env,db)
-    ]).catch(err=>console.error("scheduled_tasks_failed",String(err).slice(0,300))));
+    const tasks=[runBroadcastQueue(env,db),supportSweep(env,db)];
+    if(event.cron==="0 3 * * *")tasks.push(remindUnissued(env,db));
+    ctx.waitUntil(Promise.all(tasks).catch(err=>console.error("scheduled_tasks_failed",String(err).slice(0,300))));
   },
   async fetch(request,env,ctx){
     const url=new URL(request.url);
     if(request.method==="GET"&&url.pathname==="/health")return Response.json({ok:true,service:"cargo-telegram-migration-test",time:new Date().toISOString()});
+    if(request.method==="POST"&&url.pathname.startsWith("/internal/")){
+      if(!env.INTERNAL_API_SECRET||request.headers.get("X-Cargo-Internal-Secret")!==env.INTERNAL_API_SECRET)return new Response("Unauthorized",{status:401});
+      if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)return new Response("Worker secrets are not configured",{status:503});
+      const db=new Store(env);let body;try{body=await request.json();}catch{return new Response("Bad JSON",{status:400});}
+      try{
+        if(url.pathname==="/internal/notify-batch"){
+          const result=await notifyBatch(env,db,String(body.batch_name||""));
+          return Response.json(result,{status:result.ok?200:400});
+        }
+        if(url.pathname==="/internal/notify-issued"){
+          if(!Array.isArray(body.items))return Response.json({ok:false,error:"items must be an array"},{status:400});
+          return Response.json({ok:true,...await notifyIssued(env,db,body.items)});
+        }
+      }catch(err){console.error("internal_notification_failed",String(err).slice(0,300));return new Response("Temporary processing failure",{status:500});}
+      return new Response("Not found",{status:404});
+    }
     if(request.method!=="POST"||url.pathname!=="/webhook")return new Response("Not found",{status:404});
     const supplied=request.headers.get("X-Telegram-Bot-Api-Secret-Token")||"";
     if(!env.WEBHOOK_SECRET||supplied!==env.WEBHOOK_SECRET)return new Response("Unauthorized",{status:401});
