@@ -990,6 +990,17 @@ export default {
       if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)return new Response("Worker secrets are not configured",{status:503});
       const db=new Store(env);let body;try{body=await request.json();}catch{return new Response("Bad JSON",{status:400});}
       try{
+        if(url.pathname==="/internal/register-webhook"){
+          if(!env.WEBHOOK_SECRET)return new Response("Webhook secret is not configured",{status:503});
+          const target="https://cargo-telegram-migration-test.kihtiyor2003.workers.dev/webhook";
+          const r=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/setWebhook",{
+            method:"POST",headers:{"content-type":"application/json"},
+            body:JSON.stringify({url:target,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message"],drop_pending_updates:false})
+          });
+          const result=await r.json();
+          if(!r.ok||!result.ok)throw new Error("Telegram setWebhook failed: "+(result.description||r.status));
+          return Response.json({ok:true,registered:true,url:target});
+        }
         if(url.pathname==="/internal/notify-batch"){
           const result=await notifyBatch(env,db,String(body.batch_name||""));
           return Response.json(result,{status:result.ok?200:400});
