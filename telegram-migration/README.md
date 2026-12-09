@@ -18,7 +18,7 @@
 - Added an isolated Worker entrypoint at `telegram-migration/worker/worker.js` and a dedicated Wrangler config. It has not been deployed and has no production bindings.
 - Ported Russian/Kyrgyz language selection, /start, existing-code linking, phone comparison, code verification, new-client registration, waiting-parcel list, tracking suffix lookup, warehouse address, and video instruction.
 - Added SECURITY INVOKER RPCs for atomic client-code allocation, indexed phone lookup, support ticket numbering, atomic history limits, and per-chat serialization/rate limiting. Verified all RPCs are executable by `service_role` only; `anon` and `authenticated` cannot execute them.
-- History flow supports 7 days / current month / previous month / custom dates, a five-request daily limit per chat, bilingual summary, and CSV export. **The original bot sends a PDF; exact PDF parity is still outstanding.**
+- History flow supports 7 days / current month / previous month / custom dates, a five-request daily limit per chat, and a bilingual PDF generated through the isolated Cloudflare Browser binding. The PDF preserves the source layout fields: client code/name, period, generation date, seven parcel columns, status labels, period totals, unissued amount, and total debt across all batches.
 - Support flow includes ticket creation, admin notification, admin assignment/takeover, message forwarding through Telegram `copyMessage`, closing by either side, stale-ticket auto-close, and action logging.
 - Admin flow includes hashed-key login, open-ticket list, parcel tracking search, statistics, direct client messages, FIO requests, video update, and bilingual announcement creation.
 - Broadcast queue uses row claims, retries, stale-processing recovery, and completion summaries. It runs on a one-minute Cron trigger.
@@ -29,7 +29,7 @@
 - Deployed the isolated Worker as `cargo-telegram-migration-test` to the Cloudflare account. Its public health URL is `https://cargo-telegram-migration-test.kihtiyor2003.workers.dev/health`; only the health route is usable without secrets.
 - Created and attached dedicated queues `cargo-telegram-migration-updates` and `cargo-telegram-migration-dlq`; production queues remain untouched. The Worker acknowledges Telegram webhook updates only after durable enqueue, then processes them in the queue consumer with five retries and DLQ routing.
 - Configured Cron triggers for queue/support maintenance every minute and reminders daily at 09:00 Bishkek time.
-- The Worker has no Telegram token, Supabase service-role key, webhook secret, or internal API secret configured. The Telegram webhook is not registered. No messages will be processed until required secrets are set.
+- The Worker has no Telegram token, Supabase service-role key, webhook secret, or internal API secret configured. The isolated Worker uses a dedicated Cloudflare Browser binding for HTML-to-PDF rendering; it does not require a separate browser API token. The Telegram webhook is not registered. No messages will be processed until required secrets are set.
 
 ## Schema tables
 
@@ -56,7 +56,7 @@ See [worker/API.md](worker/API.md). These endpoints are protected by `INTERNAL_A
 
 ## Current port boundaries
 
-The Worker is not yet a production-ready replacement. Outstanding work includes exact PDF generation, testing every business flow against Telegram (requires the test bot token), wiring the cargo application to the internal notification endpoints, and reviewing the import mapping. Personal links are optional and require `CLIENT_LINK_SECRET` plus the source personal-page URL setting.
+The Worker is not yet a production-ready replacement. Outstanding work includes testing PDF rendering with real Russian/Kyrgyz rows in Telegram, testing every business flow against Telegram (requires the test bot token), wiring the cargo application to the internal notification endpoints, and reviewing the import mapping. Personal links are optional and require `CLIENT_LINK_SECRET` plus the source personal-page URL setting.
 
 Do not point the test bot webhook at this Worker until the remaining work is closed and synthetic-data tests pass.
 
