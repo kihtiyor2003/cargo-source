@@ -530,6 +530,7 @@ async function supportStartByAdmin(env,db,adminChat,adminName,clientChat){
     for(const id of ids)await telegram(env,"copyMessage",{chat_id:adminChat,from_chat_id:clientChat,message_id:id});
     const cl=await db.chat(clientChat),t=TX[cl.lang||"ru"];
     await send(env,clientChat,t.supOn,keyboard([[t.supEnd]]));
+    for(const a of await supportAdmins(db))if(a!==adminChat)await send(env,a,"Обращение №"+ticket.ticket_no+" принял "+adminName+".");
     await supportLog(db,ticket,"support_taken",{type:"admin",id:adminChat},{});
     return true;
   }
