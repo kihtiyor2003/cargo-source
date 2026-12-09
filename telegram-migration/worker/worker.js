@@ -547,6 +547,10 @@ async function processMessage(env,db,m){
   if(!c.lang){await db.putChat(chat,{step:"lang"});return reply("Выберите язык / Тилди тандаңыз",keyboard([["Русский","Кыргызча"]]));}
   c=await db.chat(chat);lang=c.lang||"ru";t=TX[lang];
 
+  if(await supportRoute(env,db,m,c,chat,txt,lang))return;
+  if(txt==="⚙️ Админ"&&c.admin)return reply("Админ-меню",adminKb());
+  if(c.admin&&(c.step.startsWith("a_")||["📢 Новость","✉️ Клиенту","💬 Чат с клиентом","💬 Обращения","🔍 Найти посылку","📊 Статистика","🙋 Запросить ФИО","🎥 Загрузить видео","⬅️ Назад"].includes(txt)))return adminRoute(env,db,m,c,chat,txt,lang);
+
   if(c.step==="code"){
     if(txt===t.noCode){await db.putChat(chat,{step:"phone",data:{}});return reply(t.askPhone,phoneKb(t));}
     const code=txt.replace(/\s/g,"").replace(/^7777-?/,"");
@@ -716,6 +720,7 @@ export default {
     let update;
     try{update=await request.json();}catch{return new Response("Bad JSON",{status:400});}
     try {
+      await supportSweep(env,db);
       await handleUpdate(env,update);
       return Response.json({ok:true});
     } catch(err) {
