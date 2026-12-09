@@ -711,7 +711,7 @@ async function processMessage(env,db,m){
       await db.putChat(chat,{step:"",data:{}});c=await db.chat(chat);
     } else return historyStep(env,db,c,chat,txt,mine,t,lang);
   }
-  if(txt===t.m_hist||/^\\/history/i.test(txt)){
+  if(txt===t.m_hist||txt.toLowerCase().startsWith("/history")){
     if(!mine.length)return reply(t.notLinked,{remove_keyboard:true});
     if(mine.length===1){await db.putChat(chat,{step:"h_per",data:{code:mine[0]}});return reply(t.hAsk,keyboard([[t.h7,t.hM],[t.hPM,t.hC],[t.cancel]]));}
     await db.putChat(chat,{step:"h_code",data:{}});
