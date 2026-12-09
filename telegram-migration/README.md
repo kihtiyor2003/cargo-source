@@ -26,7 +26,10 @@
 - Per-chat processing is serialized; ordinary chats are limited to six updates per minute, while active support dialogs bypass that rate limit.
 - GitHub Actions syntax and smoke tests passed on current Worker commit `5b7df8f8c8bdf5087fde88b5d7204fedfa9e385c` (Node syntax check and endpoint smoke tests). These tests do not replace end-to-end Telegram/Supabase workflow tests. These tests do not replace end-to-end Telegram/Supabase workflow tests.
 - Supabase RPC smoke tests passed: phone lookup returned one synthetic client; next client code returned `0003`; per-chat lock returned `ok`, then `busy`, then released; history limit allowed five requests and rejected the sixth.
-- No test Worker deployment, webhook registration, Telegram token, or Supabase service credential has been configured yet.
+- Deployed the isolated Worker as `cargo-telegram-migration-test` to the Cloudflare account. Its public health URL is `https://cargo-telegram-migration-test.kihtiyor2003.workers.dev/health`; only the health route is usable without secrets.
+- Created and attached dedicated queues `cargo-telegram-migration-updates` and `cargo-telegram-migration-dlq`; production queues remain untouched. The Worker acknowledges Telegram webhook updates only after durable enqueue, then processes them in the queue consumer with five retries and DLQ routing.
+- Configured Cron triggers for queue/support maintenance every minute and reminders daily at 09:00 Bishkek time.
+- The Worker has no Telegram token, Supabase service-role key, webhook secret, or internal API secret configured. The Telegram webhook is not registered. No messages will be processed until required secrets are set.
 
 ## Schema tables
 
@@ -53,7 +56,7 @@ See [worker/API.md](worker/API.md). These endpoints are protected by `INTERNAL_A
 
 ## Current port boundaries
 
-The Worker is not yet a production-ready replacement. Outstanding work includes exact PDF generation, importing and validating synthetic staff/client/parcel fixtures, testing every business flow against Supabase and Telegram, wiring the cargo application to the internal notification endpoints, and reviewing the import mapping. Personal links are optional and require `CLIENT_LINK_SECRET` plus the source personal-page URL setting.
+The Worker is not yet a production-ready replacement. Outstanding work includes exact PDF generation, testing every business flow against Telegram (requires the test bot token), wiring the cargo application to the internal notification endpoints, and reviewing the import mapping. Personal links are optional and require `CLIENT_LINK_SECRET` plus the source personal-page URL setting.
 
 Do not point the test bot webhook at this Worker until the remaining work is closed and synthetic-data tests pass.
 
@@ -62,9 +65,9 @@ Do not point the test bot webhook at this Worker until the remaining work is clo
 1. Create sanitized synthetic rows for clients, Telegram accounts, staff, parcels, settings, and support state.
 2. Hash staff keys as `sha256:<lowercase hex SHA-256>` into `bot_staff.credential_hash`; never store plaintext keys.
 3. Configure Worker secrets using the Cloudflare secret store.
-4. Deploy only `telegram-migration/worker/wrangler.toml` as `cargo-telegram-migration-test`.
+4. The isolated Worker and its separate queues are already deployed. Add the required secrets to that Worker only.
 5. Verify `/health`, internal endpoint auth, Supabase connectivity, and all workflows using `@kard_s_bot`.
-6. Register the test webhook only after the test suite passes.
+6. Register the test webhook only after secrets and end-to-end tests are ready.
 7. Keep production cutover as a separate change requiring explicit approval.
 
 ## Important implementation notes
