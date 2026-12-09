@@ -998,7 +998,10 @@ export default {
         });
         const result=await response.json();
         if(!response.ok||!result.ok)return Response.json({ok:false,error:"Telegram rejected webhook registration",description:result.description||"unknown"},{status:502});
-        return Response.json({ok:true,registered:true,url:target});
+        const checkResponse=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getWebhookInfo");
+        const check=await checkResponse.json();
+        if(!checkResponse.ok||!check.ok)return Response.json({ok:false,registered:true,verified:false,error:"Webhook info check failed"},{status:502});
+        return Response.json({ok:true,registered:true,verified:check.result.url===target,url:check.result.url,pending_update_count:check.result.pending_update_count||0,last_error_date:check.result.last_error_date||null,last_error_message:check.result.last_error_message||null});
       }
       if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)return new Response("Worker secrets are not configured",{status:503});
       const db=new Store(env);let body;try{body=await request.json();}catch{return new Response("Bad JSON",{status:400});}
