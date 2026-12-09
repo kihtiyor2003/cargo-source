@@ -216,7 +216,7 @@ async function sendCodeAddress(env,db,chat,code,lang,admin){
   await send(env,chat,t.yourCode(PREFIX+code),menuKb(lang,admin));
   const video=await db.setting("video_file_id");
   if(video)await telegram(env,"sendVideo",{chat_id:chat,video,caption:t.videoCap});
-  await send(env,chat,address.replace(/\{КОД\}/g,code));
+  await send(env,chat,address.replace(/\{КОД\}/g,code),menuKb(lang,admin));
 }
 
 function safeEqual(a,b){
@@ -769,7 +769,7 @@ async function processMessage(env,db,m,preloaded={}){
   if(txt===t.m_addr||/^\/address/i.test(txt)){
     if(!mine.length)return reply(t.notLinked,{remove_keyboard:true});
     const address=(await db.setting("warehouse_address"))||"广东省佛山市南海区里水镇和顺鹤峰1号仓315库 米B7777-{КОД}\n收货人 米先生\n13250150777";
-    for(const code of mine){await send(env,chat,"Клиент "+PREFIX+code);await send(env,chat,address.replace(/\{КОД\}/g,code));}
+    for(let i=0;i<mine.length;i++){const code=mine[i];await send(env,chat,"Клиент "+PREFIX+code);await send(env,chat,address.replace(/\{КОД\}/g,code),i===mine.length-1?menuKb(lang,c.admin):undefined);}
     return;
   }
   if(txt===t.m_video){
