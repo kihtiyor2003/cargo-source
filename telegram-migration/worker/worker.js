@@ -414,6 +414,8 @@ async function supportRoute(env,db,m,c,chat,txt,lang){
     await db.updateSupport(assigned.ticket_no,{source_payload:Object.assign({},assigned.source_payload,{last_activity_at:new Date().toISOString()})});
     return true;
   }
+  // Admin chats must never fall through into the client-side support flow.
+  if(admin)return false;
   const ticket=await db.clientSupport(chat);
   if(ticket&&ticket.status==="working"){
     if(txt===t.supEnd||/^\/end\b/i.test(txt)){await supportClose(env,db,ticket,"closed by client");return true;}
