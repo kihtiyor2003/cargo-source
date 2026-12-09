@@ -666,12 +666,21 @@ async function processMessage(env,db,m){
     const video=await db.setting("video_file_id");
     return video?telegram(env,"sendVideo",{chat_id:chat,video,caption:t.videoCap}):reply(t.noVideo);
   }
-  if(txt===t.m_hist||/^\/history/i.test(txt)){
-    return reply("Раздел истории будет перенесён следующим этапом. / Раздел тарыхы кийинки этапта көчүрүлөт.");
+  if(c.step.indexOf("h_")===0){
+    if(txt.startsWith("/")||[t.m_my,t.m_addr,t.m_video,t.m_lang,t.m_trk,t.m_sup].includes(txt)){
+      await db.putChat(chat,{step:"",data:{}});c=await db.chat(chat);
+    } else return historyStep(env,db,c,chat,txt,mine,t,lang);
   }
-  if(txt===t.m_sup||/^\/call\b/i.test(txt)){
-    return reply("Поддержка переносится следующим этапом. / Колдоо кийинки этапта көчүрүлөт.");
+  if(txt===t.m_hist||/^\\/history/i.test(txt)){
+    if(!mine.length)return reply(t.notLinked,{remove_keyboard:true});
+    if(mine.length===1){await db.putChat(chat,{step:"h_per",data:{code:mine[0]}});return reply(t.hAsk,keyboard([[t.h7,t.hM],[t.hPM,t.hC],[t.cancel]]));}
+    await db.putChat(chat,{step:"h_code",data:{}});
+    return reply(t.hPickCode,keyboard(mine.map(x=>[PREFIX+x]).concat([[t.cancel]])));
   }
+  if(txt==="⚙️ Админ"&&c.admin)return reply("Админ-меню",adminKb());
+  if(c.admin&&(c.step.startsWith("a_")||["📢 Новость","✉️ Клиенту","💬 Чат с клиентом","💬 Обращения","🔍 Найти посылку","📊 Статистика","🙋 Запросить ФИО","🎥 Загрузить видео","⬅️ Назад"].includes(txt)))return adminRoute(env,db,m,c,chat,txt,lang);
+  if(await supportRoute(env,db,m,c,chat,txt,lang))return;
+
   if(/^\d{1,6}$/.test(txt.replace(/\s/g,"").replace(/^7777-?/,""))){
     const code=txt.replace(/\s/g,"").replace(/^7777-?/,""),client=await db.client(code);
     if(!client)return reply(t.badCode);
