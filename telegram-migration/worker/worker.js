@@ -227,7 +227,7 @@ async function authenticateAdmin(db,chat,key){
   const staff=await db.staffByHash(await sha256(key));
   if(!staff)return null;
   const role=String(staff.role||"").toLowerCase();
-  const isAdmin=["admin","administrator","owner","админ","администратор","владелец"].includes(role);
+  const isAdmin=role==="admin"||role==="administrator"||role==="owner"||role==="владелец"||role.startsWith("админ");
   if(!isAdmin)return null;
   await db.putChat(chat,{admin:true,fio:staff.display_name||"",step:"",data:{}});
   await db.addAction("staff",staff.staff_id,"telegram_admin_login","chat",chat,{role:staff.role||""});
@@ -853,7 +853,7 @@ async function remindUnissued(env,db){
   const old=await db.rows("bot_reminders","select=*"),state={};old.forEach(x=>state[x.client_code]=x);
   for(const code of Object.keys(state))if(!groups[code])await db.remove("bot_reminders","client_code=eq."+encodeURIComponent(code));
   const days=Math.max(1,Number(await db.setting("remind_days"))||7),max=Math.max(1,Number(await db.setting("remind_max"))||3);
-  const page=await db.setting("personal_page_url"),now=Date.now(),result={sent:0,errors:0};
+  const now=Date.now(),result={sent:0,errors:0};
   for(const [code,o] of Object.entries(groups)){
     const st=state[code],count=Number(st?.sent_count||0);
     if(count>=max)continue;
