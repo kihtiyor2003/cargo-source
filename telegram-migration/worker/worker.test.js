@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "./worker.js";
+
+const ctx = { waitUntil() {} };
+
+test("health endpoint is available without secrets", async () => {
+  const res = await worker.fetch(new Request("https://worker.test/health"), {}, ctx);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.service, "cargo-telegram-migration-test");
+});
+
+test("unknown paths are rejected", async () => {
+  const res = await worker.fetch(new Request("https://worker.test/"), {}, ctx);
+  assert.equal(res.status, 404);
+});
+
+test("webhook rejects requests without the dedicated secret", async () => {
+  const res = await worker.fetch(new Request("https://worker.test/webhook", { method: "POST", body: "{}" }), {}, ctx);
+  assert.equal(res.status, 401);
+});
+
+test("webhook does not process until runtime secrets exist", async () => {
+  const res = await worker.fetch(new Request("https://worker.test/webhook", {
+    method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": "test-secret", "content-type": "application/json" }, body: "{}"
+  }), { WEBHOOK_SECRET: "test-secret" }, ctx);
+  assert.equal(res.status, 503);
+});
