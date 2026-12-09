@@ -15,7 +15,11 @@
 - Revoked table access from `PUBLIC`, `anon`, and `authenticated`; granted the server role access. Verification confirmed that anonymous and signed-in client roles cannot SELECT these tables.
 - Mirrored the SQL migrations under `telegram-migration/supabase/`.
 - No customer rows, phone numbers, Telegram chat IDs, employee credentials, bot tokens, or production settings have been imported.
-- No test Worker, Telegram webhook, or bot token has been configured yet.
+- Added an isolated Worker entrypoint at `telegram-migration/worker/worker.js` and a separate Wrangler config. It has not been deployed and has no production bindings.
+- Ported the first client workflows from the source: language selection, existing-code linking, phone matching, new-client registration, client-code allocation, waiting-parcel list, tracking suffix lookup, warehouse address, and video instruction.
+- Added and applied the atomic `bot_next_client_code()` RPC. Verified it is SECURITY INVOKER, executable by `service_role` only, and returns `0001` on the empty test database.
+- Webhook processing now rejects requests without the dedicated secret header, deduplicates Telegram update IDs, and returns HTTP 500 on processing failures so Telegram can retry.
+- No test Worker deployment, webhook registration, Telegram token, or Supabase service credential has been configured yet.
 
 ## Schema tables
 
@@ -35,6 +39,10 @@
 - `bot_action_log`
 
 The `source_payload` JSONB columns are temporary compatibility fields for source-sheet records while exact field mappings are being ported. They do not replace the final normalized model.
+
+## Current port boundaries
+
+The Worker is an initial functional slice, not a feature-complete replacement. History document generation, support routing, admin authentication/menu, broadcasts, notification/reminder jobs, dead-chat classification, and full queue leasing/retry behavior remain unported. Do not point the test bot webhook at this Worker until those gaps are closed and synthetic-data tests pass.
 
 ## Porting order
 
