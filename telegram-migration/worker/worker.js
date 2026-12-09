@@ -264,10 +264,8 @@ async function sendCsv(env,chat,filename,rows,caption){
 async function historyRun(env,db,chat,code,from,to,lang,t){
   if(to-from>366*86400000)return send(env,chat,t.hTooLong);
   const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bishkek"}).format(new Date());
-  const slotKey="history:"+chat+":"+today;
-  const slot=await db.one("bot_settings","select=setting_value&setting_key=eq."+encodeURIComponent(slotKey));
-  const used=Number(slot?.setting_value||0);
-  if(used>=5)return send(env,chat,t.hLimit);
+  const allowed=await db.rpc("bot_take_history_slot",{p_chat_id:String(chat),p_day:today});
+  if(allowed!==true)return send(env,chat,t.hLimit);
   const all=await db.allParcelsFor(code);
   const selected=all.filter(p=>p.received_at&&new Date(p.received_at)>=from&&new Date(p.received_at)<=to)
     .sort((a,b)=>new Date(a.received_at)-new Date(b.received_at));
@@ -287,7 +285,6 @@ async function historyRun(env,db,chat,code,from,to,lang,t){
   const summary=t.histTitle+": "+PREFIX+code+"\n"+dmy(from)+" — "+dmy(to)+"\n"+t.histTotals.count+": "+selected.length+"\n"+t.histTotals.weight+": "+fmt(weight,3)+" кг\n"+t.histTotals.sum+": "+fmt(total,2)+" сом\n"+t.histTotals.left+": "+fmt(left,2)+" сом"+(debt>0?"\n"+t.histTotals.debt+": "+fmt(debt,2)+" сом":"");
   await send(env,chat,summary);
   await sendCsv(env,chat,"history_"+PREFIX+code+".csv",rows,t.hCap(dmy(from),dmy(to)));
-  await db.upsert("bot_settings",{setting_key:slotKey,setting_value:String(used+1),updated_at:new Date().toISOString()},"setting_key");
   return send(env,chat,t.hDone);
 }
 async function historyStep(env,db,c,chat,txt,mine,t,lang){
@@ -742,8 +739,10 @@ async function processMessage(env,db,m){
 
 
 async function runBroadcastQueue(env,db){
+  const staleBefore=new Date(Date.now()-10*60*1000).toISOString();
+  await db.patch("bot_broadcast_queue","status=eq.processing&updated_at=lt."+encodeURIComponent(staleBefore),{status:"pending",updated_at:new Date().toISOString()});
   const rows=await db.rows("bot_broadcast_queue","select=*&status=eq.pending&order=job_id.asc&limit=50");
-  const completedJobs=new Set();
+  const completedJobs=new Set(rows.map(x=>x.task));
   for(const row of rows){
     const claim=await db.patch("bot_broadcast_queue","job_id=eq."+row.job_id+"&status=eq.pending",{status:"processing",attempts:Number(row.attempts||0)+1,updated_at:new Date().toISOString()});
     if(!claim?.length)continue;
@@ -751,7 +750,6 @@ async function runBroadcastQueue(env,db){
       if(row.photo_ref)await telegram(env,"sendPhoto",{chat_id:row.chat_id,photo:row.photo_ref,caption:row.message_text||""});
       else await telegram(env,"sendMessage",{chat_id:row.chat_id,text:row.message_text||""});
       await db.patch("bot_broadcast_queue","job_id=eq."+row.job_id,{status:"sent",last_error:null,updated_at:new Date().toISOString()});
-      completedJobs.add(row.task);
     }catch(err){
       const message=String(err).slice(0,250),retry=/429|Too Many Requests|5\d\d|timeout|fetch failed/i.test(message);
       const status=retry&&Number(row.attempts||0)<5?"pending":"failed";
