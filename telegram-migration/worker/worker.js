@@ -985,13 +985,20 @@ export default {
   async fetch(request,env,ctx){
     const url=new URL(request.url);
     if(request.method==="GET"&&url.pathname==="/health")return Response.json({ok:true,service:"cargo-telegram-migration-test",time:new Date().toISOString()});
-    if(request.method==="GET"&&url.pathname==="/webhook-status-once"){
-      if(!env.TELEGRAM_BOT_TOKEN)return new Response("Telegram token is not configured",{status:503});
-      const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getWebhookInfo");
+    if(request.method==="GET"&&url.pathname==="/setup-webhook-once"){
+      if(!env.TELEGRAM_BOT_TOKEN||!env.WEBHOOK_SECRET)return Response.json({ok:false,error:"Telegram secrets are not configured"},{status:503});
+      const target="https://cargo-telegram-migration-test.kihtiyor2003.workers.dev/webhook";
+      const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/setWebhook",{
+        method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({url:target,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message"],drop_pending_updates:false})
+      });
       const result=await response.json();
-      if(!response.ok||!result.ok)return Response.json({ok:false,error:"Telegram getWebhookInfo failed",description:result.description||"unknown"},{status:502});
-      const info=result.result||{};
-      return Response.json({ok:true,registered:!!info.url,verified:info.url==="https://cargo-telegram-migration-test.kihtiyor2003.workers.dev/webhook",url:info.url||"",pending_update_count:info.pending_update_count||0,last_error_date:info.last_error_date||null,last_error_message:info.last_error_message||null});
+      if(!response.ok||!result.ok)return Response.json({ok:false,registered:false,telegram_http_status:response.status,telegram_error_code:result.error_code||null,description:result.description||"unknown"});
+      const checkResponse=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getWebhookInfo");
+      const check=await checkResponse.json();
+      if(!checkResponse.ok||!check.ok)return Response.json({ok:false,registered:true,verified:false,error:"getWebhookInfo failed",description:check.description||"unknown"});
+      const info=check.result||{};
+      return Response.json({ok:true,registered:!!info.url,verified:info.url===target,url:info.url||"",pending_update_count:info.pending_update_count||0,last_error_date:info.last_error_date||null,last_error_message:info.last_error_message||null});
     }
     if(request.method==="POST"&&url.pathname.startsWith("/internal/")){
       if(!env.INTERNAL_API_SECRET||!safeEqual(request.headers.get("X-Cargo-Internal-Secret"),env.INTERNAL_API_SECRET))return new Response("Unauthorized",{status:401});
