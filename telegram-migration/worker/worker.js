@@ -882,11 +882,26 @@ async function handleUpdate(env,update){
   const dedupe=await db.insert("bot_update_deduplication",{update_id:update.update_id},"resolution=ignore-duplicates,return=representation");
   // Unique-key conflict is ignored by PostgREST; an empty array means this update was already claimed.
   if(!Array.isArray(dedupe)||dedupe.length===0)return;
+  if(!update.message)return;
+  const chat=String(update.message.chat?.id||"");
+  const session=await db.chat(chat);
+  const clientTicket=await db.clientSupport(chat);
+  const adminTicket=await db.assignedSupport(chat);
+  const bypassRate=!!(clientTicket||adminTicket||session.step==="sup_q");
+  const lease=crypto.randomUUID();
+  const claim=await db.rpc("bot_claim_chat_update",{p_chat_id:chat,p_token:lease,p_now:new Date().toISOString(),p_bypass_rate:bypassRate});
+  if(claim!=="ok"){
+    await db.remove("bot_update_deduplication","update_id=eq."+encodeURIComponent(update.update_id)).catch(()=>{});
+    if(claim==="rate_limited")return;
+    throw new Error("Chat is busy; Telegram should retry this update");
+  }
   try {
-    if(update.message)await processMessage(env,db,update.message);
+    await processMessage(env,db,update.message);
   } catch(err) {
     await db.remove("bot_update_deduplication","update_id=eq."+encodeURIComponent(update.update_id)).catch(()=>{});
     throw err;
+  } finally {
+    await db.rpc("bot_release_chat_update",{p_chat_id:chat,p_token:lease}).catch(()=>{});
   }
 }
 export default {
