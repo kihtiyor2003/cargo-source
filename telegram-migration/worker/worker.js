@@ -987,6 +987,17 @@ export default {
     if(request.method==="GET"&&url.pathname==="/health")return Response.json({ok:true,service:"cargo-telegram-migration-test",time:new Date().toISOString()});
     if(request.method==="POST"&&url.pathname.startsWith("/internal/")){
       if(!env.INTERNAL_API_SECRET||!safeEqual(request.headers.get("X-Cargo-Internal-Secret"),env.INTERNAL_API_SECRET))return new Response("Unauthorized",{status:401});
+      if(!env.TELEGRAM_BOT_TOKEN||!env.WEBHOOK_SECRET)return new Response("Telegram secrets are not configured",{status:503});
+      if(url.pathname==="/internal/register-webhook"){
+        const target="https://cargo-telegram-migration-test.kihtiyor2003.workers.dev/webhook";
+        const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/setWebhook",{
+          method:"POST",headers:{"content-type":"application/json"},
+          body:JSON.stringify({url:target,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message"],drop_pending_updates:false})
+        });
+        const result=await response.json();
+        if(!response.ok||!result.ok)return Response.json({ok:false,error:"Telegram rejected webhook registration",description:result.description||"unknown"},{status:502});
+        return Response.json({ok:true,registered:true,url:target});
+      }
       if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)return new Response("Worker secrets are not configured",{status:503});
       const db=new Store(env);let body;try{body=await request.json();}catch{return new Response("Bad JSON",{status:400});}
       try{
