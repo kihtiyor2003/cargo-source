@@ -17,7 +17,8 @@
 - No customer rows, phone numbers, Telegram chat IDs, employee credentials, bot tokens, or production settings have been imported.
 - Added an isolated Worker entrypoint at `telegram-migration/worker/worker.js` and a separate Wrangler config. It has not been deployed and has no production bindings.
 - Ported the first client workflows from the source: language selection, existing-code linking, phone matching, new-client registration, client-code allocation, waiting-parcel list, tracking suffix lookup, warehouse address, and video instruction.
-- Added and applied the atomic `bot_next_client_code()` RPC. Verified it is SECURITY INVOKER, executable by `service_role` only, and returns `0001` on the empty test database.
+- Added and applied the atomic `bot_next_client_code()` RPC and indexed `bot_find_clients_by_phone()` RPC. Both are SECURITY INVOKER and executable by `service_role` only; verified the ACLs and that the empty database returns `0001` for the next code.
+- Client codes in `bot_clients.client_code` are stored as the numeric suffix only (for example `0194`, without `7777-`); leading zeroes remain significant.
 - Webhook processing now rejects requests without the dedicated secret header, deduplicates Telegram update IDs, and returns HTTP 500 on processing failures so Telegram can retry.
 - No test Worker deployment, webhook registration, Telegram token, or Supabase service credential has been configured yet.
 
@@ -39,6 +40,8 @@
 - `bot_action_log`
 
 The `source_payload` JSONB columns are temporary compatibility fields for source-sheet records while exact field mappings are being ported. They do not replace the final normalized model.
+
+The SQL files in `telegram-migration/supabase/` use the exact version identifiers recorded by the Supabase project.
 
 ## Current port boundaries
 
