@@ -417,10 +417,49 @@ async function adminStats(db){
     "\nНе выдано: "+waiting.length+" посылок на "+fmt(waiting.reduce((n,p)=>n+Number(p.amount||0),0),2)+" сом"+
     "\nДолги: "+fmt(debts.reduce((n,p)=>n+Number(p.amount||0),0),2)+" сом";
 }
+async function supportStartByAdmin(env,db,adminChat,adminName,clientChat){
+  const active=await db.assignedSupport(adminChat);
+  if(active)return send(env,adminChat,"Сначала завершите текущий диалог №"+active.ticket_no+".",keyboard([["⏹ Завершить диалог"]]));
+  const existing=await db.clientSupport(clientChat);
+  if(existing&&existing.status==="open"){
+    const claimed=await db.patch("bot_support_tickets","ticket_no=eq."+encodeURIComponent(existing.ticket_no)+"&status=eq.open",{status:"working",assigned_admin:adminChat,source_payload:Object.assign({},existing.source_payload,{last_activity_at:new Date().toISOString()})});
+    if(!claimed?.length)return send(env,adminChat,"Обращение уже принял другой администратор.",adminKb());
+    const ticket=claimed[0],ids=ticket.source_payload.client_message_ids||[];
+    await send(env,adminChat,"Вы на связи с клиентом "+(ticket.client_code||"не привязан")+(ticket.client_name_snapshot?" · "+ticket.client_name_snapshot:"")+" (№"+ticket.ticket_no+"). Пишите ответ: он уйдёт клиенту.",keyboard([["⏹ Завершить диалог"]]));
+    for(const id of ids)await telegram(env,"copyMessage",{chat_id:adminChat,from_chat_id:clientChat,message_id:id});
+    const cl=await db.chat(clientChat),t=TX[cl.lang||"ru"];
+    await send(env,clientChat,t.supOn,keyboard([[t.supEnd]]));
+    await supportLog(db,ticket,"support_taken",{type:"admin",id:adminChat},{});
+    return true;
+  }
+  if(existing)return send(env,adminChat,"Клиент уже в диалоге с другим администратором.",adminKb());
+  const codes=await db.codes(clientChat),clients=[];
+  for(const code of codes){const cl=await db.client(code);if(cl)clients.push(cl);}
+  const info={code:codes.map(x=>PREFIX+x).join(", "),name:clients.find(x=>x.full_name)?.full_name||""};
+  const ticketNo=String(await db.rpc("bot_next_support_ticket")).replace(/^"|"$/g,"");
+  const row={ticket_no:ticketNo,created_at:new Date().toISOString(),client_code:info.code||null,client_name_snapshot:info.name||null,assigned_admin:adminChat,status:"working",source_payload:{client_chat_id:String(clientChat),client_message_ids:[],last_activity_at:new Date().toISOString(),started_by_admin:true}};
+  await db.insert("bot_support_tickets",row);
+  await send(env,adminChat,"Диалог №"+ticketNo+" с клиентом "+(info.code||"не привязан")+(info.name?" · "+info.name:"")+" начат. Пишите: сообщения уйдут клиенту.",keyboard([["⏹ Завершить диалог"]]));
+  const cl=await db.chat(clientChat),t=TX[cl.lang||"ru"];
+  await send(env,clientChat,t.supOn,keyboard([[t.supEnd]]));
+  await supportLog(db,row,"support_started_by_admin",{type:"admin",id:adminChat},{});
+  return true;
+}
 async function adminRoute(env,db,m,c,chat,txt,lang){
   const sendAdmin=(x,k=adminKb())=>send(env,chat,x,k);
   const reset=()=>db.putChat(chat,{step:"",data:{}});
   if(txt==="⬅️ Назад"||txt==="Отмена"){await reset();return send(env,chat,"Готово.",menuKb(lang,true));}
+  if(txt==="💬 Чат с клиентом"){await db.putChat(chat,{step:"a_chat_code",data:{}});return sendAdmin("Код клиента или телефон?",keyboard([["Отмена"]]));}
+  if(c.step==="a_chat_code"){
+    const q=phoneDigits(txt),clients=await db.allClients();
+    const found=q.length>=7?clients.filter(x=>phoneDigits(x.phone).slice(-9)===q.slice(-9)):clients.filter(x=>clientNum(x.client_code)===clientNum(q));
+    const codes=new Set(found.map(x=>x.client_code));
+    const links=await db.rows("bot_client_telegram_links","select=client_code,chat_id");
+    const target=links.find(x=>codes.has(x.client_code));
+    await reset();
+    if(!target)return sendAdmin("У этого клиента нет Telegram.");
+    return supportStartByAdmin(env,db,chat,c.fio||m.from?.first_name||"администратор",String(target.chat_id));
+  }
   if(txt==="💬 Обращения"){
     const open=await db.openSupport();
     return sendAdmin(open.length?"Открытые обращения:\n"+open.map(x=>"№"+x.ticket_no+" · "+(x.client_code||"не привязан")+(x.client_name_snapshot?" · "+x.client_name_snapshot:"")+" → /take_"+x.ticket_no).join("\n"):"Открытых обращений нет.");
@@ -701,15 +740,54 @@ async function processMessage(env,db,m){
   return reply(t.help);
 }
 
+
+async function runBroadcastQueue(env,db){
+  const rows=await db.rows("bot_broadcast_queue","select=*&status=eq.pending&order=job_id.asc&limit=50");
+  const completedJobs=new Set();
+  for(const row of rows){
+    const claim=await db.patch("bot_broadcast_queue","job_id=eq."+row.job_id+"&status=eq.pending",{status:"processing",attempts:Number(row.attempts||0)+1,updated_at:new Date().toISOString()});
+    if(!claim?.length)continue;
+    try{
+      if(row.photo_ref)await telegram(env,"sendPhoto",{chat_id:row.chat_id,photo:row.photo_ref,caption:row.message_text||""});
+      else await telegram(env,"sendMessage",{chat_id:row.chat_id,text:row.message_text||""});
+      await db.patch("bot_broadcast_queue","job_id=eq."+row.job_id,{status:"sent",last_error:null,updated_at:new Date().toISOString()});
+      completedJobs.add(row.task);
+    }catch(err){
+      const message=String(err).slice(0,250),retry=/429|Too Many Requests|5\d\d|timeout|fetch failed/i.test(message);
+      const status=retry&&Number(row.attempts||0)<5?"pending":"failed";
+      await db.patch("bot_broadcast_queue","job_id=eq."+row.job_id,{status,last_error:message,updated_at:new Date().toISOString()});
+      if(status==="pending")break;
+    }
+  }
+  for(const job of completedJobs){
+    const remain=await db.rows("bot_broadcast_queue","select=job_id&task=eq."+encodeURIComponent(job)+"&status=in.(pending,processing)&limit=1");
+    if(remain.length)continue;
+    const all=await db.rows("bot_broadcast_queue","select=status&task=eq."+encodeURIComponent(job));
+    const ownerRow=await db.one("bot_broadcast_queue","select=owner&task=eq."+encodeURIComponent(job)+"&limit=1");
+    if(ownerRow?.owner){
+      const sent=all.filter(x=>x.status==="sent").length,failed=all.filter(x=>x.status==="failed").length;
+      await send(env,ownerRow.owner,"Рассылка завершена: доставлено "+sent+", ошибок "+failed+".",adminKb());
+    }
+  }
+}
 async function handleUpdate(env,update){
   if(!update?.update_id)return;
   const db=new Store(env);
   const dedupe=await db.insert("bot_update_deduplication",{update_id:update.update_id},"resolution=ignore-duplicates,return=representation");
   // Unique-key conflict is ignored by PostgREST; an empty array means this update was already claimed.
   if(!Array.isArray(dedupe)||dedupe.length===0)return;
-  if(update.message)await processMessage(env,db,update.message);
+  try {
+    if(update.message)await processMessage(env,db,update.message);
+  } catch(err) {
+    await db.remove("bot_update_deduplication","update_id=eq."+encodeURIComponent(update.update_id)).catch(()=>{});
+    throw err;
+  }
 }
 export default {
+  async scheduled(event,env,ctx){
+    const db=new Store(env);
+    ctx.waitUntil(runBroadcastQueue(env,db).catch(err=>console.error("broadcast_queue_failed",String(err).slice(0,300))));
+  },
   async fetch(request,env,ctx){
     const url=new URL(request.url);
     if(request.method==="GET"&&url.pathname==="/health")return Response.json({ok:true,service:"cargo-telegram-migration-test",time:new Date().toISOString()});
@@ -720,6 +798,7 @@ export default {
     let update;
     try{update=await request.json();}catch{return new Response("Bad JSON",{status:400});}
     try {
+      const db=new Store(env);
       await supportSweep(env,db);
       await handleUpdate(env,update);
       return Response.json({ok:true});
