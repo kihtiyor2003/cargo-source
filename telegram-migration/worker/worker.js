@@ -237,17 +237,19 @@ function parseHistoryDate(value,end=false){
   let m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/),y,mo,d;
   if(m){y=+m[1];mo=+m[2];d=+m[3];}
   else {m=v.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);if(!m)return null;d=+m[1];mo=+m[2];y=+m[3];}
-  const date=new Date(y,mo-1,d,end?23:0,end?59:0,end?59:0);
-  if(date.getFullYear()!==y||date.getMonth()!==mo-1||date.getDate()!==d)return null;
+  const date=new Date(Date.UTC(y,mo-1,d,end?23:0,end?59:0,end?59:0)-6*3600000);
+  const check=new Date(date.getTime()+6*3600000);
+  if(check.getUTCFullYear()!==y||check.getUTCMonth()!==mo-1||check.getUTCDate()!==d)return null;
   return date;
 }
 function dmy(date){return new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Bishkek",day:"2-digit",month:"2-digit",year:"numeric"}).format(new Date(date));}
 function historyPeriod(kind){
   const now=new Date(), parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bishkek",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now);
   const p=Object.fromEntries(parts.map(x=>[x.type,x.value])), y=+p.year,m=+p.month,d=+p.day;
-  if(kind==="7d")return [new Date(y,m-1,d-6,0,0,0),new Date(y,m-1,d,23,59,59)];
-  if(kind==="m")return [new Date(y,m-1,1,0,0,0),new Date(y,m-1,d,23,59,59)];
-  return [new Date(y,m-2,1,0,0,0),new Date(y,m-1,0,23,59,59)];
+  const local=(year,month,day,h=0,minute=0,second=0)=>new Date(Date.UTC(year,month-1,day,h,minute,second)-6*3600000);
+  if(kind==="7d")return [local(y,m,d-6),local(y,m,d,23,59,59)];
+  if(kind==="m")return [local(y,m,1),local(y,m,d,23,59,59)];
+  return [local(y,m-1,1),local(y,m,0,23,59,59)];
 }
 function csvCell(value){const s=String(value??"");return '"'+s.replace(/"/g,'""')+'"';}
 async function sendCsv(env,chat,filename,rows,caption){
@@ -264,12 +266,12 @@ async function sendCsv(env,chat,filename,rows,caption){
 async function historyRun(env,db,chat,code,from,to,lang,t){
   if(to-from>366*86400000)return send(env,chat,t.hTooLong);
   const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bishkek"}).format(new Date());
-  const allowed=await db.rpc("bot_take_history_slot",{p_chat_id:String(chat),p_day:today});
-  if(allowed!==true)return send(env,chat,t.hLimit);
   const all=await db.allParcelsFor(code);
   const selected=all.filter(p=>p.received_at&&new Date(p.received_at)>=from&&new Date(p.received_at)<=to)
     .sort((a,b)=>new Date(a.received_at)-new Date(b.received_at));
   if(!selected.length)return send(env,chat,t.hNone);
+  const allowed=await db.rpc("bot_take_history_slot",{p_chat_id:String(chat),p_day:today});
+  if(allowed!==true)return send(env,chat,t.hLimit);
   const debt=all.filter(p=>p.status==="долг"||p.status==="debt").reduce((n,p)=>n+Number(p.amount||0),0);
   const weight=selected.reduce((n,p)=>n+Number(p.weight_kg||0),0);
   const total=selected.reduce((n,p)=>n+Number(p.amount||0),0);
