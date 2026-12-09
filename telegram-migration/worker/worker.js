@@ -603,13 +603,7 @@ async function processMessage(env,db,m,preloaded={}){
   const chat=String(m.chat.id),txt=String(m.text||"").trim();
   let c=preloaded.session||await db.chat(chat);
   let lang=c.lang||"ru",t=TX[lang];
-  const reply=(s,k)=>{
-    let markup=k||menuKb(lang,c.admin);
-    if(markup?.remove_keyboard)markup=keyboard([[t.back]]);
-    else if(Array.isArray(markup?.keyboard)&&!markup.keyboard.some(row=>row.some(item=>(typeof item==="string"?item:item?.text)===t.back)))
-      markup=Object.assign({},markup,{keyboard:markup.keyboard.concat([[t.back]])});
-    return send(env,chat,s,markup);
-  };
+  const reply=(s,k)=>send(env,chat,s,k||menuKb(lang,c.admin));
   const contact=m.contact||null;
   const shared=!!(contact&&m.from&&contact.user_id===m.from.id);
   const phone=phoneDigits(contact?contact.phone_number:txt);
