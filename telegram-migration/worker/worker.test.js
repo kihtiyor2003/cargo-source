@@ -22,7 +22,7 @@ test("webhook rejects requests without the dedicated secret", async () => {
   assert.equal(res.status, 401);
 });
 
-test("webhook does not process until runtime secrets exist", async () => {
+test("webhook refuses delivery when the update queue is not configured", async () => {
   const res = await worker.fetch(new Request("https://worker.test/webhook", {
     method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": "test-secret", "content-type": "application/json" }, body: "{}"
   }), { WEBHOOK_SECRET: "test-secret" }, ctx);
@@ -64,4 +64,19 @@ test("webhook enqueues an update and acknowledges Telegram immediately", async (
   assert.equal((await res.json()).queued, true);
   assert.equal(sent.body.update_id, 123);
   assert.equal(sent.options.contentType, "json");
+});
+
+test("queue consumer retries when runtime secrets are missing", async () => {
+  let retryOptions = null;
+  let acked = false;
+  const message = {
+    id: "synthetic-message",
+    body: { update_id: 456 },
+    attempts: 1,
+    ack() { acked = true; },
+    retry(options) { retryOptions = options; }
+  };
+  await worker.queue({ messages: [message] }, {}, ctx);
+  assert.equal(acked, false);
+  assert.deepEqual(retryOptions, { delaySeconds: 5 });
 });
