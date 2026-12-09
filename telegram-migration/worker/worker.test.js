@@ -49,3 +49,19 @@ test("internal notification route requires runtime secrets after auth", async ()
   }), { INTERNAL_API_SECRET: "right-secret" }, ctx);
   assert.equal(res.status, 503);
 });
+
+test("webhook enqueues an update and acknowledges Telegram immediately", async () => {
+  let sent = null;
+  const res = await worker.fetch(new Request("https://worker.test/webhook", {
+    method: "POST",
+    headers: { "X-Telegram-Bot-Api-Secret-Token": "queue-secret", "content-type": "application/json" },
+    body: JSON.stringify({ update_id: 123, message: { chat: { id: 456 }, text: "/start" } })
+  }), {
+    WEBHOOK_SECRET: "queue-secret",
+    UPDATES_QUEUE: { send: async (body, options) => { sent = { body, options }; } }
+  }, ctx);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).queued, true);
+  assert.equal(sent.body.update_id, 123);
+  assert.equal(sent.options.contentType, "json");
+});
