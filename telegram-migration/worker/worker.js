@@ -928,6 +928,7 @@ export default {
     }
   },
   async scheduled(event,env,ctx){
+    if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)return;
     const db=new Store(env);
     const tasks=[runBroadcastQueue(env,db),supportSweep(env,db)];
     if(event.cron==="0 3 * * *")tasks.push(remindUnissued(env,db));
