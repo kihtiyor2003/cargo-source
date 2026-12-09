@@ -29,7 +29,7 @@ const TX = {
     issued:(n,sum,debt)=>"Выдано: "+n+" посылок на "+fmt(sum,2)+" сом. Спасибо!"+(debt>0?"\nВ долг: "+fmt(debt,2)+" сом.":""),
     m_hist:"📄 История", cancel:"↩️ Отмена", cancelled:"Отменено.",
     h7:"7 дней",hM:"Этот месяц",hPM:"Прошлый месяц",hC:"Свои даты",hAsk:"За какой период сформировать историю посылок?",hPickCode:"По какому коду?",hFrom:"Введите дату начала: ДД.ММ.ГГГГ (например 01.11.2026)",hTo:"Введите дату окончания: ДД.ММ.ГГГГ",hBadDate:"Не понял дату. Напишите в виде ДД.ММ.ГГГГ (конец не раньше начала).",hTooLong:"Период не больше 12 месяцев.",hLimit:"Лимит: 5 запросов в сутки. Попробуйте завтра.",hNone:"За этот период посылок нет.",hDone:"Готово.",hCap:(a,b)=>"История посылок: "+a+" — "+b,
-    histTitle:"История посылок",histCols:{no:"№",date:"Дата",batch:"Партия",track:"Трек",weight:"Вес, кг",amount:"Сумма, сом",status:"Статус"},histWaiting:"ждёт выдачи",histIssued:"выдан",histDebt:"в долг",histTotals:{count:"Посылок за период",weight:"Общий вес, кг",sum:"Сумма за период, сом",left:"Не выдано, сом",debt:"Долг по всем партиям, сом"},
+    histTitle:"История посылок",histClient:"Клиент",histPeriod:"Период",histGenerated:"Сформировано",fio:"Имя",histCols:{no:"№",date:"Дата",batch:"Партия",track:"Трек",weight:"Вес, кг",amount:"Сумма, сом",status:"Статус"},histWaiting:"ждёт выдачи",histIssued:"выдан",histDebt:"в долг",histTotals:{count:"Посылок за период",weight:"Общий вес, кг",sum:"Сумма за период, сом",left:"Не выдано, сом",debt:"Долг по всем партиям, сом"},
     h7:"7 дней", hM:"Этот месяц", hPM:"Прошлый месяц", hC:"Свои даты",
     hAsk:"За какой период сформировать историю посылок?", hPickCode:"По какому коду?",
     hFrom:"Введите дату начала: ДД.ММ.ГГГГ (например 01.11.2026)", hTo:"Введите дату окончания: ДД.ММ.ГГГГ",
@@ -66,7 +66,7 @@ const TX = {
     issued:(n,sum,debt)=>"Берилди: "+n+" посылка, "+fmt(sum,2)+" сом. Рахмат!"+(debt>0?"\nКарызга: "+fmt(debt,2)+" сом.":""),
     m_hist:"📄 Тарых", cancel:"↩️ Жокко чыгаруу", cancelled:"Жокко чыгарылды.",
     h7:"7 күн",hM:"Бул ай",hPM:"Өткөн ай",hC:"Өз даталарым",hAsk:"Кайсы мезгил үчүн посылкалардын тарыхын түзөйүн?",hPickCode:"Кайсы код боюнча?",hFrom:"Башталыш датасын жазыңыз: КК.АА.ЖЖЖЖ (мисалы 01.11.2026)",hTo:"Аяктоо датасын жазыңыз: КК.АА.ЖЖЖЖ",hBadDate:"Датаны түшүнгөн жокмун. КК.АА.ЖЖЖЖ түрүндө жазыңыз (аягы башталыштан эрте болбосун).",hTooLong:"Мезгил 12 айдан ашпасын.",hLimit:"Лимит: суткасына 5 суроо. Эртең аракет кылыңыз.",hNone:"Бул мезгилде посылка жок.",hDone:"Даяр.",hCap:(a,b)=>"Посылкалар тарыхы: "+a+" — "+b,
-    histTitle:"Посылкалар тарыхы",histCols:{no:"№",date:"Датасы",batch:"Партия",track:"Трек",weight:"Салмагы, кг",amount:"Суммасы, сом",status:"Абалы"},histWaiting:"берүүнү күтүүдө",histIssued:"берилди",histDebt:"карызга",histTotals:{count:"Мезгилдеги посылка",weight:"Жалпы салмак, кг",sum:"Мезгил боюнча сумма, сом",left:"Берилбеген, сом",debt:"Бардык партиялар боюнча карыз, сом"},
+    histTitle:"Посылкалар тарыхы",histClient:"Кардар",histPeriod:"Мезгил",histGenerated:"Түзүлгөн күнү",fio:"Аты",histCols:{no:"№",date:"Датасы",batch:"Партия",track:"Трек",weight:"Салмагы, кг",amount:"Суммасы, сом",status:"Абалы"},histWaiting:"берүүнү күтүүдө",histIssued:"берилди",histDebt:"карызга",histTotals:{count:"Мезгилдеги посылка",weight:"Жалпы салмак, кг",sum:"Мезгил боюнча сумма, сом",left:"Берилбеген, сом",debt:"Бардык партиялар боюнча карыз, сом"},
     h7:"7 күн", hM:"Бул ай", hPM:"Өткөн ай", hC:"Өз даталарым",
     hAsk:"Кайсы мезгил үчүн посылкалардын тарыхын түзөйүн?", hPickCode:"Кайсы код боюнча?",
     hFrom:"Башталыш датасын жазыңыз: КК.АА.ЖЖЖЖ (мисалы 01.11.2026)", hTo:"Аяктоо датасын жазыңыз: КК.АА.ЖЖЖЖ",
@@ -261,16 +261,66 @@ function historyPeriod(kind){
   if(kind==="m")return [local(y,m,1),local(y,m,d,23,59,59)];
   return [local(y,m-1,1),local(y,m,0,23,59,59)];
 }
-function csvCell(value){const s=String(value??"");return '"'+s.replace(/"/g,'""')+'"';}
-async function sendCsv(env,chat,filename,rows,caption){
-  const csv="\uFEFF"+rows.map(r=>r.map(csvCell).join(";")).join("\r\n");
+function htmlEscape(value){
+  return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+function historyHtml(code,client,from,to,selected,lang,t,totals){
+  const rows=selected.map((p,i)=>{
+    const status=p.issued?(p.status==="долг"||p.status==="debt"?t.histDebt:t.histIssued):t.histWaiting;
+    return "<tr>"+
+      "<td class=\"center\">"+(i+1)+"</td>"+
+      "<td>"+htmlEscape(dmy(p.received_at))+"</td>"+
+      "<td>"+htmlEscape(p.batch_name||"")+"</td>"+
+      "<td class=\"track\">"+htmlEscape(p.tracking_code||"")+"</td>"+
+      "<td class=\"num\">"+fmt(p.weight_kg,3)+"</td>"+
+      "<td class=\"num\">"+fmt(p.amount,2)+"</td>"+
+      "<td>"+htmlEscape(status)+"</td></tr>";
+  }).join("");
+  const totalRows=[
+    [t.histTotals.count,String(selected.length),false],
+    [t.histTotals.weight,fmt(totals.weight,3),false],
+    [t.histTotals.sum,fmt(totals.sum,2),true],
+    [t.histTotals.left,fmt(totals.left,2),false]
+  ];
+  if(totals.debt>0)totalRows.push([t.histTotals.debt,fmt(totals.debt,2),true]);
+  const sums=totalRows.map(r=>"<tr><td>"+htmlEscape(r[0])+"</td><td class=\"num\""+(r[2]?" style=\"font-weight:700\"":"")+">"+htmlEscape(r[1])+"</td></tr>").join("");
+  const name=client?.full_name?("<div class=\"meta\">"+htmlEscape(t.fio||"Имя")+": "+htmlEscape(client.full_name)+"</div>"):"";
+  const title=t.histTitle||"История посылок";
+  return "<!doctype html><html lang=\""+(lang==="ky"?"ky":"ru")+"\"><head><meta charset=\"utf-8\"><style>"+
+    "@page{size:A4;margin:14mm 11mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#202124;font-size:9pt}"+
+    "h1{font-size:18pt;margin:0 0 12px} .meta{margin:4px 0}.period{margin:4px 0 16px;color:#444}"+
+    "table{border-collapse:collapse;width:100%}thead{display:table-header-group}tr{page-break-inside:avoid}"+
+    "th,td{border:1px solid #9aa0a6;padding:5px 4px;vertical-align:top}th{background:#eee;text-align:left;font-weight:700}"+
+    "td.center{text-align:center}td.num{text-align:right;white-space:nowrap}td.track{overflow-wrap:anywhere}"+
+    ".totals{width:68%;margin-top:16px}.totals td:first-child{width:70%}.totals td{border:0;border-bottom:1px solid #ddd;padding:5px 3px}"+
+    "</style></head><body><h1>"+htmlEscape(title)+"</h1>"+
+    "<div class=\"meta\">"+htmlEscape(t.histClient||"Клиент")+": <b>"+htmlEscape(PREFIX+code)+"</b></div>"+name+
+    "<div class=\"period\">"+htmlEscape(t.histPeriod||"Период")+": "+htmlEscape(dmy(from))+" — "+htmlEscape(dmy(to))+
+    "<br>"+htmlEscape(t.histGenerated||"Сформировано")+": "+htmlEscape(dmy(new Date()))+"</div>"+
+    "<table><thead><tr>"+[t.histCols.no,t.histCols.date,t.histCols.batch,t.histCols.track,t.histCols.weight,t.histCols.amount,t.histCols.status]
+      .map(x=>"<th>"+htmlEscape(x)+"</th>").join("")+"</tr></thead><tbody>"+rows+"</tbody></table>"+
+    "<table class=\"totals\"><tbody>"+sums+"</tbody></table></body></html>";
+}
+async function renderHistoryPdf(env,html){
+  if(!env.BROWSER||typeof env.BROWSER.quickAction!=="function")throw new Error("Cloudflare Browser binding is not configured");
+  const response=await env.BROWSER.quickAction("pdf",{
+    html,
+    pdfOptions:{format:"a4",printBackground:true,margin:{top:"14mm",right:"11mm",bottom:"14mm",left:"11mm"}}
+  });
+  if(!response||!response.ok)throw new Error("Browser PDF rendering failed: "+(response?.status||"no response"));
+  const blob=await response.blob();
+  const magic=new Uint8Array(await blob.slice(0,5).arrayBuffer());
+  if(blob.size<5||String.fromCharCode(...magic)!=="%PDF-")throw new Error("Browser returned an invalid PDF");
+  return blob;
+}
+async function sendPdf(env,chat,filename,pdf,caption){
   const form=new FormData();
   form.set("chat_id",String(chat));
   form.set("caption",caption);
-  form.set("document",new Blob([csv],{type:"text/csv;charset=utf-8"}),filename);
-  const r=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendDocument",{method:"POST",body:form});
-  const data=await r.json();
-  if(!r.ok||!data.ok)throw new Error("Telegram sendDocument: "+(data.description||r.status));
+  form.set("document",pdf,filename);
+  const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendDocument",{method:"POST",body:form});
+  const data=await response.json();
+  if(!response.ok||!data.ok)throw new Error("Telegram sendDocument: "+(data.description||response.status));
   return data.result;
 }
 async function historyRun(env,db,chat,code,from,to,lang,t){
@@ -280,23 +330,19 @@ async function historyRun(env,db,chat,code,from,to,lang,t){
   const selected=all.filter(p=>p.received_at&&new Date(p.received_at)>=from&&new Date(p.received_at)<=to)
     .sort((a,b)=>new Date(a.received_at)-new Date(b.received_at));
   if(!selected.length)return send(env,chat,t.hNone);
+  const debt=all.filter(p=>p.status==="долг"||p.status==="debt").reduce((n,p)=>n+Number(p.amount||0),0);
+  const totals={
+    weight:selected.reduce((n,p)=>n+Number(p.weight_kg||0),0),
+    sum:selected.reduce((n,p)=>n+Number(p.amount||0),0),
+    left:selected.filter(p=>!p.issued).reduce((n,p)=>n+Number(p.amount||0),0),
+    debt
+  };
+  const client=await db.client(code);
+  const html=historyHtml(code,client,from,to,selected,lang,t,totals);
+  const pdf=await renderHistoryPdf(env,html);
   const allowed=await db.rpc("bot_take_history_slot",{p_chat_id:String(chat),p_day:today});
   if(allowed!==true)return send(env,chat,t.hLimit);
-  const debt=all.filter(p=>p.status==="долг"||p.status==="debt").reduce((n,p)=>n+Number(p.amount||0),0);
-  const weight=selected.reduce((n,p)=>n+Number(p.weight_kg||0),0);
-  const total=selected.reduce((n,p)=>n+Number(p.amount||0),0);
-  const left=selected.filter(p=>!p.issued).reduce((n,p)=>n+Number(p.amount||0),0);
-  const rows=[[t.histCols.no,t.histCols.date,t.histCols.batch,t.histCols.track,t.histCols.weight,t.histCols.amount,t.histCols.status]];
-  selected.forEach((p,i)=>rows.push([i+1,dmy(p.received_at),p.batch_name,p.tracking_code,fmt(p.weight_kg,3),fmt(p.amount,2),p.issued?(p.status==="долг"||p.status==="debt"?t.histDebt:t.histIssued):t.histWaiting]));
-  rows.push([]);
-  rows.push([t.histTotals.count,selected.length]);
-  rows.push([t.histTotals.weight,fmt(weight,3)]);
-  rows.push([t.histTotals.sum,fmt(total,2)]);
-  rows.push([t.histTotals.left,fmt(left,2)]);
-  if(debt>0)rows.push([t.histTotals.debt,fmt(debt,2)]);
-  const summary=t.histTitle+": "+PREFIX+code+"\n"+dmy(from)+" — "+dmy(to)+"\n"+t.histTotals.count+": "+selected.length+"\n"+t.histTotals.weight+": "+fmt(weight,3)+" кг\n"+t.histTotals.sum+": "+fmt(total,2)+" сом\n"+t.histTotals.left+": "+fmt(left,2)+" сом"+(debt>0?"\n"+t.histTotals.debt+": "+fmt(debt,2)+" сом":"");
-  await send(env,chat,summary);
-  await sendCsv(env,chat,"history_"+PREFIX+code+".csv",rows,t.hCap(dmy(from),dmy(to)));
+  await sendPdf(env,chat,"history_"+PREFIX+code+".pdf",pdf,t.hCap(dmy(from),dmy(to)));
   return send(env,chat,t.hDone);
 }
 async function historyStep(env,db,c,chat,txt,mine,t,lang){
@@ -914,6 +960,8 @@ async function handleUpdate(env,update){
     await db.rpc("bot_release_chat_update",{p_chat_id:chat,p_token:lease}).catch(()=>{});
   }
 }
+export const __test={historyHtml,renderHistoryPdf};
+
 export default {
   async queue(batch,env){
     for(const message of batch.messages){
