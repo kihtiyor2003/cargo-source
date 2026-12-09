@@ -2,31 +2,29 @@
 
 ## Chosen test architecture
 
-- **Runtime:** a new, isolated Cloudflare Worker for the test bot. Do not reuse the existing production relay Worker or its queues.
+- **Runtime:** a new, isolated Cloudflare Worker for the test bot. It does not reuse the production relay Worker or production queues.
 - **Database:** Supabase PostgreSQL project `fbeqxdvttgmrccinpvdp` (region `ap-northeast-1`).
-- **Secrets:** Telegram bot token and Supabase server credential belong in the test Worker secret store only. Never commit them to Git or place them in ordinary database settings.
-- **Production:** the Google Apps Script bot, production spreadsheet, production webhook, current relay Worker, and production queues remain unchanged.
+- **Secrets:** Worker secret store only. Required secrets: `TELEGRAM_BOT_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `WEBHOOK_SECRET`, `INTERNAL_API_SECRET`. Optional `CLIENT_LINK_SECRET` enables HMAC personal links. Never commit secrets or put them in ordinary database settings.
+- **Production:** Google Apps Script bot, production spreadsheet, production webhook, current relay Worker, and production queues remain unchanged.
 
 ## Current status
 
 - Audited the uploaded workbook structure without copying personal data or secrets.
 - Created the initial PostgreSQL schema in Supabase; 14 tables exist and are empty.
 - Enabled RLS on all 14 tables.
-- Revoked table access from `PUBLIC`, `anon`, and `authenticated`; granted the server role access. Verification confirmed that anonymous and signed-in client roles cannot SELECT these tables.
-- Mirrored the SQL migrations under `telegram-migration/supabase/`.
+- Revoked table access from `PUBLIC`, `anon`, and `authenticated`; granted server-role access. Anonymous and signed-in client roles cannot SELECT these tables.
+- Applied and mirrored all Supabase migrations. Migration filenames match the versions recorded by Supabase.
 - No customer rows, phone numbers, Telegram chat IDs, employee credentials, bot tokens, or production settings have been imported.
-- Added an isolated Worker entrypoint at `telegram-migration/worker/worker.js` and a separate Wrangler config. It has not been deployed and has no production bindings.
-- Ported the first client workflows from the source: language selection, existing-code linking, phone matching, new-client registration, client-code allocation, waiting-parcel list, tracking suffix lookup, warehouse address, and video instruction.
-- Added and applied the atomic `bot_next_client_code()` RPC and indexed `bot_find_clients_by_phone()` RPC. Both are SECURITY INVOKER and executable by `service_role` only; verified the ACLs and that the empty database returns `0001` for the next code.
-- Client codes in `bot_clients.client_code` are stored as the numeric suffix only (for example `0194`, without `7777-`); leading zeroes remain significant.
-- Webhook processing rejects requests without the dedicated secret header, deduplicates Telegram update IDs, removes a failed claim so Telegram retries can be processed, and returns HTTP 500 on processing failures.
-- Added history periods (7 days / this month / previous month / custom dates), per-chat daily limit of five, and Russian/Kyrgyz summaries with CSV export. **The source bot produces PDF; PDF parity is not implemented yet.**
-- Added support tickets, admin assignment/takeover, message forwarding via Telegram copyMessage, close actions, stale-ticket auto-close, and an action log.
-- Added staff-key admin login using SHA-256 hashes in `bot_staff.credential_hash`; staff records and hashes have not been imported.
-- Added admin menu workflows for open tickets, parcel tracking search, stats, individual client messages, FIO collection, video update, and bilingual announcements.
-- Added a scheduled broadcast queue with per-row claims, retries, and recovery of stale processing rows. Wrangler cron is set to once per minute.
-- Verified the four server RPCs are SECURITY INVOKER; only `service_role` can execute them. Anonymous and authenticated roles cannot execute them.
-- Remaining port work: arrival/issue notifications, scheduled unissued-parcel reminders, dead-chat classification, personal parcel-page links, exact PDF history, and per-chat update serialization/rate limiting.
+- Added an isolated Worker entrypoint at `telegram-migration/worker/worker.js` and a dedicated Wrangler config. It has not been deployed and has no production bindings.
+- Ported Russian/Kyrgyz language selection, /start, existing-code linking, phone comparison, code verification, new-client registration, waiting-parcel list, tracking suffix lookup, warehouse address, and video instruction.
+- Added SECURITY INVOKER RPCs for atomic client-code allocation, indexed phone lookup, support ticket numbering, atomic history limits, and per-chat serialization/rate limiting. Verified all RPCs are executable by `service_role` only; `anon` and `authenticated` cannot execute them.
+- History flow supports 7 days / current month / previous month / custom dates, a five-request daily limit per chat, bilingual summary, and CSV export. **The original bot sends a PDF; exact PDF parity is still outstanding.**
+- Support flow includes ticket creation, admin notification, admin assignment/takeover, message forwarding through Telegram `copyMessage`, closing by either side, stale-ticket auto-close, and action logging.
+- Admin flow includes hashed-key login, open-ticket list, parcel tracking search, statistics, direct client messages, FIO requests, video update, and bilingual announcement creation.
+- Broadcast queue uses row claims, retries, stale-processing recovery, and completion summaries. It runs on a one-minute Cron trigger.
+- Batch-arrival and issue notifications have internal authenticated endpoints. Daily reminders for unissued parcels run at 09:00 Bishkek time. Dead Telegram chats are marked unavailable when Telegram returns blocked/deactivated/not-found errors.
+- Per-chat processing is serialized; ordinary chats are limited to six updates per minute, while active support dialogs bypass that rate limit.
+- GitHub Actions syntax and smoke tests passed on the current Worker commit. These tests do not replace end-to-end Telegram/Supabase workflow tests.
 - No test Worker deployment, webhook registration, Telegram token, or Supabase service credential has been configured yet.
 
 ## Schema tables
@@ -46,29 +44,33 @@
 - `bot_rate_limits`
 - `bot_action_log`
 
-The `source_payload` JSONB columns are temporary compatibility fields for source-sheet records while exact field mappings are being ported. They do not replace the final normalized model.
+The `source_payload` JSONB columns are compatibility fields while exact source mappings are being ported. They do not replace the normalized model. Do not import the real workbook yet.
 
-The SQL files in `telegram-migration/supabase/` use the exact version identifiers recorded by the Supabase project.
+## Internal notification API
+
+See [worker/API.md](worker/API.md). These endpoints are protected by `INTERNAL_API_SECRET` and are intended for the cargo backend to call after arrival or issue operations. They are not public client endpoints.
 
 ## Current port boundaries
 
-The Worker is a broader but still incomplete port. History is currently CSV rather than the source PDF. Arrival/issue notifications, unissued reminders, dead-chat classification, personal links, and per-chat serialization/rate limiting remain. Do not point the test bot webhook at this Worker until those gaps are closed and synthetic-data tests pass.
+The Worker is not yet a production-ready replacement. Outstanding work includes exact PDF generation, importing and validating synthetic staff/client/parcel fixtures, testing every business flow against Supabase and Telegram, wiring the cargo application to the internal notification endpoints, and reviewing the import mapping. Personal links are optional and require `CLIENT_LINK_SECRET` plus the source personal-page URL setting.
 
-## Porting order
+Do not point the test bot webhook at this Worker until the remaining work is closed and synthetic-data tests pass.
 
-1. Data-access layer: settings, contacts, Telegram links, chat sessions, staff, parcel indexes.
-2. Update ingress: webhook secret validation, update deduplication, per-chat serialization/rate limits.
-3. Client registration and linking, including phone ownership verification.
-4. Client menu, parcel lookup, waiting-parcel summary, personal links, language selection.
-5. History generation and support conversations.
-6. Admin authorization, broadcast queue, notification jobs, reminders, dead-chat handling.
-7. Functional tests with synthetic records and the test bot.
-8. Only after explicit user approval, plan production cutover separately.
+## Test sequence
+
+1. Create sanitized synthetic rows for clients, Telegram accounts, staff, parcels, settings, and support state.
+2. Hash staff keys as `sha256:<lowercase hex SHA-256>` into `bot_staff.credential_hash`; never store plaintext keys.
+3. Configure Worker secrets using the Cloudflare secret store.
+4. Deploy only `telegram-migration/worker/wrangler.toml` as `cargo-telegram-migration-test`.
+5. Verify `/health`, internal endpoint auth, Supabase connectivity, and all workflows using `@kard_s_bot`.
+6. Register the test webhook only after the test suite passes.
+7. Keep production cutover as a separate change requiring explicit approval.
 
 ## Important implementation notes
 
-- Preserve the current Russian and Kyrgyz text, menu labels, command behavior, validation, and business rules. Do not redesign the bot during migration.
-- The existing bot depends on spreadsheet helpers and several computed/index sheets. Port the underlying query semantics, not merely the visible worksheet names.
-- Staff keys must be stored as password hashes, not plaintext.
-- The production workbook export is sensitive. Import only a sanitized subset with synthetic names, phone numbers, chat IDs, staff credentials, and tracking codes.
-- The existing Supabase project has a pre-existing `public.rls_auto_enable()` SECURITY DEFINER event-trigger helper. It was present before this migration and is not part of the bot schema. Supabase's security advisor reports it; inspect before changing its grants or trigger behavior.
+- Preserve source Russian/Kyrgyz wording, menu labels, validation, and business rules. Do not redesign the bot during migration.
+- The existing bot depends on spreadsheet helpers and computed/index sheets. Port underlying query semantics, not just worksheet names.
+- The original history feature sends PDF. Current Worker sends CSV plus a bilingual summary; do not describe this as full parity.
+- The source stores staff keys in the `Сотрудники` sheet. Migration stores only SHA-256 hashes; importing staff is not done.
+- The production workbook export is sensitive. Use synthetic names, phone numbers, chat IDs, staff credentials, and tracking codes for testing.
+- The Supabase project had a pre-existing `public.rls_auto_enable()` SECURITY DEFINER event-trigger helper before this migration. It was not changed; inspect before altering its grants or trigger behavior.
