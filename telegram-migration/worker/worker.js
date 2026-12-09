@@ -604,7 +604,8 @@ async function adminRoute(env,db,m,c,chat,txt,lang){
       items.push(target);
     }
     await reset();await supportLog(db,{ticket_no:job},"broadcast_created",{type:"admin",id:chat},{recipients:items.length,kind});
-    return sendAdmin("Поставлено в очередь: "+items.length+". Отправка очереди будет включена следующим этапом.");
+    await runBroadcastQueue(env,db);
+    return sendAdmin("Поставлено в очередь: "+items.length+". Итог пришлю, когда отправится.");
   }
   if(txt==="✉️ Клиенту"){await db.putChat(chat,{step:"a_one_code",data:{}});return sendAdmin("Код клиента или телефон?",keyboard([["Отмена"]]));}
   if(c.step==="a_one_code"){
@@ -621,7 +622,7 @@ async function adminRoute(env,db,m,c,chat,txt,lang){
   if(c.step==="a_one_text"){
     const targets=c.data.chats||[];
     for(const target of targets)await telegram(env,"copyMessage",{chat_id:target,from_chat_id:chat,message_id:m.message_id});
-    await reset();return sendAdmin("Отправлено в чатов: "+targets.length+".");
+    await reset();return sendAdmin("Отправляю.");
   }
   if(txt==="🙋 Запросить ФИО"){
     const links=await db.rows("bot_client_telegram_links","select=client_code,chat_id");
@@ -757,9 +758,11 @@ async function processMessage(env,db,m,preloaded={}){
     const code=txt.replace(/\s/g,"").replace(/^7777-?/,"").replace(/^0+(?=\d)/,"");
     const matched=(c.data.codes||[]).some(x=>String(x).replace(/^0+(?=\d)/,"")===code);
     if(matched){
-      for(const x of c.data.codes)await db.link(x,chat,m.from);
-      await db.putChat(chat,{phone:c.data.phone,step:"",data:{}});
-      return reply(t.linked(c.data.codes.map(x=>PREFIX+x).join(", ")));
+      const linkedClients=[];
+      for(const x of c.data.codes){await db.link(x,chat,m.from);const cl=await db.client(x);if(cl)linkedClients.push(cl);}
+      const missing=linkedClients.filter(x=>!x.full_name).map(x=>x.client_code);
+      await db.putChat(chat,{phone:c.data.phone,step:missing.length?"fio_old":"",data:missing.length?{codes:missing}:{}});
+      return reply(t.linked(c.data.codes.map(x=>PREFIX+x).join(", "))+(missing.length?"\n"+t.askFio:""),missing.length?{remove_keyboard:true}:undefined);
     }
     const tries=(c.data.tries||0)+1;
     if(tries>=3){await db.putChat(chat,{step:"phone",data:{}});return reply(t.askPhone,phoneKb(t));}
