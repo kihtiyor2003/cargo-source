@@ -368,9 +368,9 @@ async function processMessage(env,db,m){
 async function handleUpdate(env,update){
   if(!update?.update_id)return;
   const db=new Store(env);
-  const dedupe=await db.insert("bot_update_deduplication",{update_id:update.update_id},"resolution=ignore-duplicates,return=minimal");
-  // Unique-key conflict is ignored by PostgREST; an empty response means this update was already claimed.
-  if(!dedupe)return;
+  const dedupe=await db.insert("bot_update_deduplication",{update_id:update.update_id},"resolution=ignore-duplicates,return=representation");
+  // Unique-key conflict is ignored by PostgREST; an empty array means this update was already claimed.
+  if(!Array.isArray(dedupe)||dedupe.length===0)return;
   if(update.message)await processMessage(env,db,update.message);
 }
 export default {
@@ -383,9 +383,12 @@ export default {
     if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)return new Response("Worker secrets are not configured",{status:503});
     let update;
     try{update=await request.json();}catch{return new Response("Bad JSON",{status:400});}
-    ctx.waitUntil(handleUpdate(env,update).catch(err=>{
+    try {
+      await handleUpdate(env,update);
+      return Response.json({ok:true});
+    } catch(err) {
       console.error(JSON.stringify({event:"telegram_update_failed",update_id:update?.update_id,error:String(err).slice(0,300)}));
-    }));
-    return Response.json({ok:true});
+      return new Response("Temporary processing failure",{status:500});
+    }
   }
 };
