@@ -486,7 +486,7 @@ async function supportRoute(env,db,m,c,chat,txt,lang){
   }
 
   // While waiting for an administrator, additional client messages are attached to the same ticket (max 20).
-  if(ticket&&ticket.status==="open"&&!c.step&&txt!==t.m_my&&txt!==t.m_addr&&txt!==t.m_hist&&txt!==t.m_video&&txt!==t.m_lang&&txt!==t.m_sup&&txt!==t.m_trk&&!(c.admin&&["📢 Новость","✉️ Клиенту","💬 Чат с клиентом","💬 Обращения","🔍 Найти посылку","📊 Статистика","🙋 Запросить ФИО","🎥 Загрузить видео","⬅️ Назад"].includes(txt))){
+  if(ticket&&ticket.status==="open"&&!c.step&&txt!==t.m_my&&txt!==t.m_addr&&txt!==t.m_hist&&txt!==t.m_video&&txt!==t.m_lang&&txt!==t.m_sup&&txt!==t.m_trk&&!(c.admin&&["⚙️ Админ","📢 Новость","✉️ Клиенту","💬 Чат с клиентом","💬 Обращения","🔍 Найти посылку","📊 Статистика","🙋 Запросить ФИО","🎥 Загрузить видео","⬅️ Назад"].includes(txt))){
     const payload=ticket.source_payload||{},ids=payload.client_message_ids||[];
     if(ids.length<20){
       await db.updateSupport(ticket.ticket_no,{source_payload:Object.assign({},payload,{client_message_ids:ids.concat([m.message_id]),last_activity_at:new Date(now).toISOString()})});
