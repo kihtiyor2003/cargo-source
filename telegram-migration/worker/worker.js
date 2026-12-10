@@ -404,7 +404,7 @@ async function supportRoute(env,db,m,c,chat,txt,lang){
     }
     const active=await db.assignedSupport(chat);
     if(active){
-      await send(env,chat,"Сначала завершите диалог №"+active.ticket_no+" (кнопка «⏹ Завершить диалог»).",keyboard([["⏹ Завершить диалог"]]));
+      await send(env,chat,"Сначала завершите диалог №"+active.ticket_no+" (кнопка «⏹ Завершить диалог»).",keyboard([["⏹ Завершить диалог"]],{is_persistent:true}));
       return true;
     }
     const claimed=await db.patch("bot_support_tickets","ticket_no=eq."+encodeURIComponent(ticket.ticket_no)+"&status=eq.open",{
@@ -413,10 +413,10 @@ async function supportRoute(env,db,m,c,chat,txt,lang){
     });
     if(!claimed?.length){await send(env,chat,"Обращение №"+take[1]+" уже принял другой администратор.",adminKb());return true;}
     const tk=claimed[0],payload=tk.source_payload||{},clientChat=String(payload.client_chat_id||"");
-    await send(env,chat,"Вы на связи с клиентом "+(tk.client_code||"не привязан")+(tk.client_name_snapshot?" · "+tk.client_name_snapshot:"")+" (№"+tk.ticket_no+"). Пишите ответ: он уйдёт клиенту.",keyboard([["⏹ Завершить диалог"]]));
+    await send(env,chat,"Вы на связи с клиентом "+(tk.client_code||"не привязан")+(tk.client_name_snapshot?" · "+tk.client_name_snapshot:"")+" (№"+tk.ticket_no+"). Пишите ответ: он уйдёт клиенту.",keyboard([["⏹ Завершить диалог"]],{is_persistent:true}));
     for(const id of (payload.client_message_ids||[]))await telegram(env,"copyMessage",{chat_id:chat,from_chat_id:clientChat,message_id:id});
     const cl=await db.chat(clientChat),ct=TX[cl.lang||"ru"];
-    await send(env,clientChat,ct.supOn,keyboard([[ct.supEnd]]));
+    await send(env,clientChat,ct.supOn,keyboard([[ct.supEnd]],{is_persistent:true}));
     const admins=await supportAdmins(db);
     for(const a of admins)if(a!==chat)await send(env,a,"Обращение №"+tk.ticket_no+" принял "+(c.fio||m.from?.first_name||"администратор")+".");
     await supportLog(db,tk,"support_taken",{type:"admin",id:chat},{});
@@ -520,16 +520,16 @@ async function adminStats(db){
 }
 async function supportStartByAdmin(env,db,adminChat,adminName,clientChat){
   const active=await db.assignedSupport(adminChat);
-  if(active)return send(env,adminChat,"Сначала завершите текущий диалог №"+active.ticket_no+".",keyboard([["⏹ Завершить диалог"]]));
+  if(active)return send(env,adminChat,"Сначала завершите текущий диалог №"+active.ticket_no+".",keyboard([["⏹ Завершить диалог"]],{is_persistent:true}));
   const existing=await db.clientSupport(clientChat);
   if(existing&&existing.status==="open"){
     const claimed=await db.patch("bot_support_tickets","ticket_no=eq."+encodeURIComponent(existing.ticket_no)+"&status=eq.open",{status:"working",assigned_admin:adminChat,source_payload:Object.assign({},existing.source_payload,{last_activity_at:new Date().toISOString()})});
     if(!claimed?.length)return send(env,adminChat,"Обращение уже принял другой администратор.",adminKb());
     const ticket=claimed[0],ids=ticket.source_payload.client_message_ids||[];
-    await send(env,adminChat,"Вы на связи с клиентом "+(ticket.client_code||"не привязан")+(ticket.client_name_snapshot?" · "+ticket.client_name_snapshot:"")+" (№"+ticket.ticket_no+"). Пишите ответ: он уйдёт клиенту.",keyboard([["⏹ Завершить диалог"]]));
+    await send(env,adminChat,"Вы на связи с клиентом "+(ticket.client_code||"не привязан")+(ticket.client_name_snapshot?" · "+ticket.client_name_snapshot:"")+" (№"+ticket.ticket_no+"). Пишите ответ: он уйдёт клиенту.",keyboard([["⏹ Завершить диалог"]],{is_persistent:true}));
     for(const id of ids)await telegram(env,"copyMessage",{chat_id:adminChat,from_chat_id:clientChat,message_id:id});
     const cl=await db.chat(clientChat),t=TX[cl.lang||"ru"];
-    await send(env,clientChat,t.supOn,keyboard([[t.supEnd]]));
+    await send(env,clientChat,t.supOn,keyboard([[t.supEnd]],{is_persistent:true}));
     for(const a of await supportAdmins(db))if(a!==adminChat)await send(env,a,"Обращение №"+ticket.ticket_no+" принял "+adminName+".");
     await supportLog(db,ticket,"support_taken",{type:"admin",id:adminChat},{});
     return true;
@@ -541,9 +541,9 @@ async function supportStartByAdmin(env,db,adminChat,adminName,clientChat){
   const ticketNo=String(await db.rpc("bot_next_support_ticket")).replace(/^"|"$/g,"");
   const row={ticket_no:ticketNo,created_at:new Date().toISOString(),client_code:info.code||null,client_name_snapshot:info.name||null,assigned_admin:adminChat,status:"working",source_payload:{client_chat_id:String(clientChat),client_message_ids:[],last_activity_at:new Date().toISOString(),started_by_admin:true}};
   await db.insert("bot_support_tickets",row);
-  await send(env,adminChat,"Диалог №"+ticketNo+" с клиентом "+(info.code||"не привязан")+(info.name?" · "+info.name:"")+" начат. Пишите: сообщения уйдут клиенту.",keyboard([["⏹ Завершить диалог"]]));
+  await send(env,adminChat,"Диалог №"+ticketNo+" с клиентом "+(info.code||"не привязан")+(info.name?" · "+info.name:"")+" начат. Пишите: сообщения уйдут клиенту.",keyboard([["⏹ Завершить диалог"]],{is_persistent:true}));
   const cl=await db.chat(clientChat),t=TX[cl.lang||"ru"];
-  await send(env,clientChat,t.supOn,keyboard([[t.supEnd]]));
+  await send(env,clientChat,t.supOn,keyboard([[t.supEnd]],{is_persistent:true}));
   await supportLog(db,row,"support_started_by_admin",{type:"admin",id:adminChat},{});
   return true;
 }
