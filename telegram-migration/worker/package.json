@@ -1,0 +1,9 @@
+{
+  "name": "cargo-telegram-migration-test-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check worker.js",
+    "test": "node --test"
+  }
+}

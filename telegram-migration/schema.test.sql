@@ -1,0 +1,5 @@
+-- SUPERSEDED — DO NOT APPLY.
+-- This was an early D1/SQLite draft before the test database decision.
+-- The migration now uses Supabase PostgreSQL.
+-- Canonical schema: telegram-migration/supabase/20261208191726_telegram_bot_core_schema.sql
+-- Follow-up index: telegram-migration/supabase/20261208192500_telegram_bot_link_chat_index.sql
