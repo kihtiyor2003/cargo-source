@@ -91,8 +91,13 @@ function menuKb(lang,admin){const t=TX[lang||"ru"],rows=[[t.m_my,t.m_trk],[t.m_a
 function codeKb(t){return keyboard([[t.noCode]]);}
 function phoneKb(t){return keyboard([[{text:t.share,request_contact:true}]]);}
 
+function supabaseServiceRoleKey(env){
+  const url=String(env.SUPABASE_URL||"");
+  return url.includes("ipyxvsqhktjpozyqkmwp.supabase.co")?env.FRANKFURT_SUPABASE_SERVICE_ROLE_KEY:env.SUPABASE_SERVICE_ROLE_KEY;
+}
+
 class Store {
-  constructor(env){this.url=env.SUPABASE_URL.replace(/\/$/,"");this.key=env.SUPABASE_SERVICE_ROLE_KEY;}
+  constructor(env){this.url=env.SUPABASE_URL.replace(/\/$/,"");this.key=supabaseServiceRoleKey(env);}
   async request(path,options={}){
     const res=await fetch(this.url+"/rest/v1/"+path,{
       method:options.method||"GET",
@@ -1022,7 +1027,7 @@ export default {
   async queue(batch,env){
     for(const message of batch.messages){
       try{
-        if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)throw new Error("Queue consumer secrets are not configured");
+        if(!env.SUPABASE_URL||!supabaseServiceRoleKey(env)||!env.TELEGRAM_BOT_TOKEN)throw new Error("Queue consumer secrets are not configured");
         await handleUpdate(env,message.body);
         message.ack();
       }catch(err){
@@ -1032,7 +1037,7 @@ export default {
     }
   },
   async scheduled(event,env,ctx){
-    if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)return;
+    if(!env.SUPABASE_URL||!supabaseServiceRoleKey(env)||!env.TELEGRAM_BOT_TOKEN)return;
     const db=new Store(env);
     const tasks=[runBroadcastQueue(env,db),supportSweep(env,db)];
     if(event.cron==="0 3 * * *")tasks.push(remindUnissued(env,db));
@@ -1044,7 +1049,7 @@ export default {
     if(request.method==="POST"&&url.pathname.startsWith("/internal/")){
       if(!env.INTERNAL_API_SECRET||!safeEqual(request.headers.get("X-Cargo-Internal-Secret"),env.INTERNAL_API_SECRET))return new Response("Unauthorized",{status:401});
       if(!env.TELEGRAM_BOT_TOKEN||!env.WEBHOOK_SECRET)return new Response("Telegram secrets are not configured",{status:503});
-      if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY||!env.TELEGRAM_BOT_TOKEN)return new Response("Worker secrets are not configured",{status:503});
+      if(!env.SUPABASE_URL||!supabaseServiceRoleKey(env)||!env.TELEGRAM_BOT_TOKEN)return new Response("Worker secrets are not configured",{status:503});
       const db=new Store(env);let body;try{body=await request.json();}catch{return new Response("Bad JSON",{status:400});}
       try{
         if(url.pathname==="/internal/notify-batch"){
