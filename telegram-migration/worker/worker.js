@@ -398,6 +398,12 @@ async function supportRoute(env,db,m,c,chat,txt,lang){
   // open ticket -> collect up to 20 messages -> admin takes it -> live two-way chat -> either side closes.
   const take=txt.match(/^\/take_(\d+)/i);
   if(take&&c.admin){
+    // Match original GAS order: an administrator's active dialog is checked before ticket status.
+    const active=await db.assignedSupport(chat);
+    if(active){
+      await send(env,chat,"Сначала завершите диалог №"+active.ticket_no+" (кнопка «⏹ Завершить диалог»).",keyboard([["⏹ Завершить диалог"]],{is_persistent:true}));
+      return true;
+    }
     const ticket=await db.supportTicket(take[1]);
     if(!ticket||ticket.status==="closed"){
       await send(env,chat,"Обращение №"+take[1]+" уже закрыто.",menuKb(lang,true));
@@ -405,11 +411,6 @@ async function supportRoute(env,db,m,c,chat,txt,lang){
     }
     if(ticket.status!=="open"){
       await send(env,chat,"Обращение №"+take[1]+" уже принял другой администратор.",menuKb(lang,true));
-      return true;
-    }
-    const active=await db.assignedSupport(chat);
-    if(active){
-      await send(env,chat,"Сначала завершите диалог №"+active.ticket_no+" (кнопка «⏹ Завершить диалог»).",keyboard([["⏹ Завершить диалог"]],{is_persistent:true}));
       return true;
     }
     const claimed=await db.patch("bot_support_tickets","ticket_no=eq."+encodeURIComponent(ticket.ticket_no)+"&status=eq.open",{
