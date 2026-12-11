@@ -221,14 +221,17 @@ function getBatchSheet(batch, create) { ensureSplit(); return rawBatchSheet(batc
 function logSheets() {   // вкладки партий; признак — «Партия» в B1, пустой или испорченный заголовок A1 чинится сам
   ensureSplit();
   return SpreadsheetApp.getActive().getSheets().filter(s => {
-    if (s.getName().indexOf(SHEET_PREFIX) !== 0 || s.getRange("B1").getValue() !== "Партия") return false;
+    const name = s.getName();
+    // Резервные вкладки-копии не являются рабочими партиями и не участвуют в поиске/индексе.
+    if (name.indexOf(SHEET_PREFIX) !== 0 || /\\(копия\\)$/i.test(name) || s.getRange("B1").getValue() !== "Партия") return false;
     if (s.getRange("A1").getValue() !== "Дата") { try { s.getRange("A1").setValue("Дата").setFontWeight("bold"); } catch (e) {} }
     return true;
   });
 }
 
 function batchList() {   // названия партий, новые первыми
-  return SpreadsheetApp.getActive().getSheets().filter(s => s.getName().indexOf(SHEET_PREFIX) === 0)
+  return SpreadsheetApp.getActive().getSheets().filter(s =>
+    s.getName().indexOf(SHEET_PREFIX) === 0 && !/\\(копия\\)$/i.test(s.getName()))
     .map(s => s.getName().slice(SHEET_PREFIX.length)).reverse();
 }
 
