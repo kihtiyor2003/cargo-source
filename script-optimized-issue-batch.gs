@@ -432,13 +432,18 @@ function activeParcels(num) {   // как allParcels, но только по и�
     const last = sh.getLastRow();
     const rows = by[b].map(e => Number(e[8])).filter(r => r >= 2 && r <= last).sort((x, y) => x - y).filter((r, i, a) => i === 0 || r !== a[i - 1]);
     const m = readRows(sh, rows, PCOLS);
+    const added = new Set(); // одна посылка = одна запись на партию + трек, даже если индекс продублирован
     by[b].forEach(e => {
+      const track = norm(e[1]);
+      const key = String(b) + "\\u0000" + track;
+      if (!track || added.has(key)) return;
       let row = Number(e[8]), v = m[row];
-      if (!v || norm(v[3]) !== norm(e[1])) {   // индекс устарел: ищем по треку
-        const f = findRow(sh, norm(e[1]));
+      if (!v || norm(v[3]) !== track) {   // индекс устарел: ищем по треку
+        const f = findRow(sh, track);
         if (!f) return;
         row = f.row; v = f.v;
       }
+      added.add(key);
       res.push({ sh: sh.getName(), row: row, v: v });
     });
   });
